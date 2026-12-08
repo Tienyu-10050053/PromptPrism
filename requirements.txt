@@ -1,0 +1,29 @@
+# Core dependencies
+jieba>=0.42.1
+numpy>=1.26.0
+onnxruntime>=1.18.0
+PyYAML>=6.0
+requests>=2.31.0
+torch>=2.1.0
+transformers>=4.40.0
+
+# Document loading
+odfpy>=1.4.1
+openpyxl>=3.1.0
+pandas>=2.1.0
+pypdf>=4.0.0
+python-docx>=1.1.0
+
+# Training & ONNX export
+accelerate>=0.30.0
+datasets>=2.19.0
+evaluate>=0.4.2
+onnx>=1.16.0
+seqeval>=1.2.2
+
+# Benchmarks & plotting
+huggingface_hub>=0.23.0
+llmlingua>=0.2.2
+matplotlib>=3.8.0
+openai>=1.30.0
+scipy>=1.11.0

@@ -1,0 +1,115 @@
+=== NL2Bash SysAdmin Tasks & CPython Standard Library Source Benchmark ===
+
+[Part 1: Real Linux Log & File Analysis Specifications (NL2Bash / InterCode)]
+
+Task 1: To solve this problem, you need to recursively search through all `.txt` files in the specified directory and its subdirectories. You can use the `grep` command with options to perform a case-insensitive search and count the occurrences. Combining `find`, `xargs`, or using `grep` alone with recursive options will help achieve this.
+
+Task 2: My friends and I are planning a hiking trip to Denver. Can you find us hotels near the hiking trails? Additionally, provide me with the schedule change details and trip information based on the provided MFRef.
+
+Task 3: To solve this problem, you need to navigate to the `/var/logs` directory and use tools like `grep` to search for lines containing the word "ERROR" within `.log` files. You can leverage `grep -r` for recursive search combined with `wc -l` to count lines. Be sure to filter only `.log` files before performing your count.
+
+Task 4: To solve this problem, you can use the `find` command with the `-type f` option to ensure only files are counted, and the `-mtime` option to filter files modified in the last 7 days. The output should be just a single integer representing the count of these files.
+
+Task 5: To solve this problem, you need to search through each `.txt` file in your home directory, identify those containing the word "Linux", and count all the words in those specific files. You can use utilities like `grep` to find relevant files and `wc` to count words.
+
+Task 6: Those early days were filled with experimentation and discovery. Users around the world were finding creative ways to interact with ChatGPT, sharing their findings, and learning from each other. It was in this atmosphere of excitement and exploration that the idea for "Awesome ChatGPT Prompts" was born.
+
+
+[Part 2: Official CPython Standard Library Implementation (csv.Sniffer.sniff)]
+
+```python
+def sniff(self, sample, delimiters=None):
+        """
+        Returns a dialect (or None) corresponding to the sample
+        """
+
+        quotechar, doublequote, delimiter, skipinitialspace = \
+                   self._guess_quote_and_delimiter(sample, delimiters)
+        if not delimiter:
+            delimiter, skipinitialspace = self._guess_delimiter(sample,
+                                                                delimiters)
+
+        if not delimiter:
+            raise Error("Could not determine delimiter")
+
+        class dialect(Dialect):
+            _name = "sniffed"
+            lineterminator = '\r\n'
+            quoting = QUOTE_MINIMAL
+            # escapechar = ''
+
+        dialect.doublequote = doublequote
+        dialect.delimiter = delimiter
+        # _csv.reader won't accept a quotechar of ''
+        dialect.quotechar = quotechar or '"'
+        dialect.skipinitialspace = skipinitialspace
+
+        return dialect
+```
+
+
+[Part 3: Official CPython Standard Library Implementation (json.loads)]
+
+```python
+def loads(s, *, cls=None, object_hook=None, parse_float=None,
+        parse_int=None, parse_constant=None, object_pairs_hook=None, **kw):
+    """Deserialize ``s`` (a ``str``, ``bytes`` or ``bytearray`` instance
+    containing a JSON document) to a Python object.
+
+    ``object_hook`` is an optional function that will be called with the
+    result of any object literal decode (a ``dict``). The return value of
+    ``object_hook`` will be used instead of the ``dict``. This feature
+    can be used to implement custom decoders (e.g. JSON-RPC class hinting).
+
+    ``object_pairs_hook`` is an optional function that will be called with the
+    result of any object literal decoded with an ordered list of pairs.  The
+    return value of ``object_pairs_hook`` will be used instead of the ``dict``.
+    This feature can be used to implement custom decoders.  If ``object_hook``
+    is also defined, the ``object_pairs_hook`` takes priority.
+
+    ``parse_float``, if specified, will be called with the string
+    of every JSON float to be decoded. By default this is equivalent to
+    float(num_str). This can be used to use another datatype or parser
+    for JSON floats (e.g. decimal.Decimal).
+
+    ``parse_int``, if specified, will be called with the string
+    of every JSON int to be decoded. By default this is equivalent to
+    int(num_str). This can be used to use another datatype or parser
+    for JSON integers (e.g. float).
+
+    ``parse_constant``, if specified, will be called with one of the
+    following strings: -Infinity, Infinity, NaN.
+    This can be used to raise an exception if invalid JSON numbers
+    are encountered.
+
+    To use a custom ``JSONDecoder`` subclass, specify it with the ``cls``
+    kwarg; otherwise ``JSONDecoder`` is used.
+    """
+    if isinstance(s, str):
+        if s.startswith('\ufeff'):
+            raise JSONDecodeError("Unexpected UTF-8 BOM (decode using utf-8-sig)",
+                                  s, 0)
+    else:
+        if not isinstance(s, (bytes, bytearray)):
+            raise TypeError(f'the JSON object must be str, bytes or bytearray, '
+                            f'not {s.__class__.__name__}')
+        s = s.decode(detect_encoding(s), 'surrogatepass')
+
+    if (cls is None and object_hook is None and
+            parse_int is None and parse_float is None and
+            parse_constant is None and object_pairs_hook is None and not kw):
+        return _default_decoder.decode(s)
+    if cls is None:
+        cls = JSONDecoder
+    if object_hook is not None:
+        kw['object_hook'] = object_hook
+    if object_pairs_hook is not None:
+        kw['object_pairs_hook'] = object_pairs_hook
+    if parse_float is not None:
+        kw['parse_float'] = parse_float
+    if parse_int is not None:
+        kw['parse_int'] = parse_int
+    if parse_constant is not None:
+        kw['parse_constant'] = parse_constant
+    return cls(**kw).decode(s)
+```

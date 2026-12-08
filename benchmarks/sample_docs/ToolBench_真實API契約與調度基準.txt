@@ -1,0 +1,131 @@
+=== ToolBench (OpenBMB) Real-World API Calling Benchmark ===
+
+
+[User & Agent Task Contexts (Extracted from ToolBench Traces)]:
+
+1. The previous API call to retrieve the DAX point changes for each month from January to August 2022 failed and returned a message stating that the database is resuming. Since the issue persists, I should call the same API again with the same arguments to verify if the database is back online.
+
+2. 很遺憾，使用 "air_quality_demo_1" 工具來檢查柏林空氣品質的函數調用也失敗了，並出現內部循環錯誤。由於這兩個函數調用都失敗了，我目前無法提供所請求的資訊。對於造成的不便，我深表歉意。
+
+3. I called the "languages_for_spellout" function to retrieve the list of languages supported by the Spellout API and their corresponding rule sets. This will allow me to provide the user with the requested information.
+
+4. Based on the current state and the previous action, it appears that the attempt to fetch the playlist details using the given URL has failed. To proceed, I will try a different approach by using the "spotify_v2" function to get the details of each individual song in the playlist.
+
+5. I need to retrieve the device-asset information for the identifier '71491234-A' in the Basic Info vikkon Assets API. Furthermore, I want to verify the plate 'AB913CT' in the Verifica Targhe Italiane - API and get the vehicle type. Finally, I want to get the role IDs for a specific template in the SignNow API.
+
+6. 我是一名體育愛好者，希望掌握不同體育類別的最新動態。你能否提供 Live Score 工具的設定與類別？此外，我還想知道設定中列出的前 5 名使用者的聯絡資訊。
+
+
+[Registered OpenAPI Tool Specifications (JSON Schemas)]:
+
+```json
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "loginuser_for_platformbil",
+      "description": "此工具端點 `loginuser_for_platformbil` 提供 `platformbil` 相關之資料檢索、狀態驗證與批次查詢功能。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "使用者登入帳號或公開顯示名稱。"
+          },
+          "password": {
+            "type": "string",
+            "description": "使用者身分驗證密碼（明文或雜湊值）。"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      }
+    }
+  },
+  {
+    "name": "query_for_ldu_boundary_by_h3index_for_ca_boundaries_io",
+    "description": "向 `ca_boundaries_io` 發送請求以執行 `query_for_ldu_boundary_by_h3index_for_ca_boundaries_io` 任務，請確保所有必填參數皆符合型別規範。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "h3ndex": {
+          "type": "integer",
+          "description": "用於設定 `h3ndex` 的整數數值或編號。",
+          "example_value": "635775751926485631"
+        }
+      },
+      "required": [
+        "h3ndex"
+      ]
+    }
+  }
+]
+```
+
+```json
+{
+  "name": "outbound_for_sms77io",
+  "description": "Retrieves outbound messages history.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "p": {
+        "type": "string",
+        "description": "API key from [Sms77.io](https://www.sms77.io)"
+      },
+      "date_from": {
+        "type": "string",
+        "description": "Start date for performed search"
+      },
+      "state": {
+        "type": "string",
+        "description": "Message status - e.g. *completed* / *failed* for **Voice** or *DELIVERED* / *NOTDELIVERED* for **SMS**"
+      },
+      "date_to": {
+        "type": "string",
+        "description": "End date for performed search"
+      },
+      "is_id": {
+        "type": "integer",
+        "description": "Message ID"
+      },
+      "to": {
+        "type": "string",
+        "description": "Receiver phone number in any format"
+      }
+    },
+    "required": [
+      "p"
+    ]
+  }
+}
+```
+
+```json
+{
+  "name": "check_wordpress_for_wordpress_checker",
+  "description": "Execute API endpoint for wordpress_checker.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "URL of the website to check"
+      }
+    },
+    "required": [
+      "url"
+    ]
+  }
+}
+```
+
+```json
+[{"name":"loginuser_for_pet_store","description":"Execute API endpoint for pet_store.","parameters":{"type":"object","properties":{"username":{"type":"string","description":"The user name for login"},"password":{"type":"string","description":"The password for login in clear text"}},"required":["username","password"]}},{"name":"team_season_statistics_for_hockey_datafeeds_by_rolling_insights","description":"Returns statistics for teams","parameters":{"type":"object","properties":{"sport":{"type":"string","description":"Example: NHL","example_value":"NHL"},"date":{"type":"string","description":"Parameter can be omitted and request will return player stats for current season. Specify the beginning of sport season, ie: 2017-2018 season = 2017.\n\nFormat: YYYY"},"team_id":{"type":"string","description":"One single sport MUST be specified if using this parameter.\n\nFormat: One specified team ID\nTeam ID is available in the Team Info endpoint","example_value":"28"}},"required":["sport"]}}]
+```
+
+```json
+{"name":"current_time_by_specific_ip_for_world_time","description":"Request the current time for a specific IP (in plain text)","inputSchema":{"type":"object","properties":{"ipv4":{"type":"string","description":"Specific IP address","example_value":"34.228.28.69"}},"required":["ipv4"]}}
+```

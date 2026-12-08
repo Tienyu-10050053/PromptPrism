@@ -1,0 +1,13 @@
+name: PromptPrism
+channels:
+  - defaults
+dependencies:
+  - python=3.12.13
+  - pip
+  - git
+  - nodejs
+  - pip:
+      - -r requirements.txt
+variables:
+  CUDA_DEVICE_ORDER: PCI_BUS_ID
+  PYTHONUTF8: '1'

@@ -1,0 +1,5 @@
+﻿核心評測指標,舊模型 (EN / 雙語),新模型 (EN / 雙語),綜合平均增益 (Delta)
+1. 裸切直接合法率 (Strict Table Valid),0% / 0%,82% / 89%,+85.8%
+2. 容錯修復合法率 (Recovered Table Valid),0% / 0%,97% / 98%,+97.8%
+3. 表頭欄位保留率 (Header Columns Retained),0% / 0%,91% / 92%,+91.0%
+4. 推論延遲中位數 (CPU P50 Latency),40.1 / 41.6 ms,39.9 / 42.3 ms,+0.24 ms

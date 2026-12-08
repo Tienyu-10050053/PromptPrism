@@ -1,0 +1,2 @@
+# Track production ONNX Int8 model weights via Git LFS
+models/prompt_boundary_tagger/*.onnx filter=lfs diff=lfs merge=lfs -text

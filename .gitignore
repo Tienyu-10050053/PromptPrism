@@ -1,0 +1,55 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Packaging / build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+
+# Virtual environments & conda
+.venv/
+venv/
+env/
+.conda/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Model checkpoints & intermediate ONNX exports
+# (Production model_int8.onnx in models/prompt_boundary_tagger/ is tracked via Git LFS)
+*.onnx
+!models/prompt_boundary_tagger/model_int8.onnx
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.ckpt
+training/tagger/output/
+
+# Datasets, raw pools, databases & large archives
+*.zip
+*.tar.gz
+*.7z
+*.db
+*.sqlite
+*.jsonl
+training/tagger/data/
+benchmarks/onnx_tagger/data/
+
+# Experiment logs & temporary benchmark outputs
+*.log
+*_diagnostics.csv
+*_details.csv
+
+# IDE & OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
