@@ -14,8 +14,22 @@ from .adaptive_compressor import (
     print_adaptive_compression_stats,
     resolve_tagger_model_dir,
 )
+from .api import (
+    PrismResult,
+    PromptPrism,
+    compress,
+    compress_file,
+    compress_messages,
+)
 
 __all__ = [
+    # Recommended high-level API
+    "PromptPrism",
+    "PrismResult",
+    "compress",
+    "compress_file",
+    "compress_messages",
+    # Core & low-level components
     "ACTIVE_PROFILE",
     "COMPRESSOR_CHANGELOG",
     "COMPRESSOR_VERSION",

@@ -43,5 +43,8 @@ benchmark = [
     "scipy>=1.11.0",
 ]
 
+[project.scripts]
+prompt-prism = "prompt_prism.api:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]

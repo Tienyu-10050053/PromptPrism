@@ -12,10 +12,7 @@ SRC_DIR = PROJECT_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from prompt_prism import (  # noqa: E402
-    compress_prompt_adaptive,
-    print_adaptive_compression_stats,
-)
+from prompt_prism import PromptPrism, compress  # noqa: E402
 
 SAMPLE_PROMPT = """You are an operations assistant responsible for reviewing thermal alerts and dispatching maintenance orders.
 Please carefully inspect all tool specifications, telemetry records, and diagnostic code snippets below before making any action.
@@ -57,10 +54,16 @@ Please note that any node with temperature above -15.0 C must be escalated to hi
 
 
 def main() -> None:
-    result = compress_prompt_adaptive(SAMPLE_PROMPT)
-    print_adaptive_compression_stats(result)
+    # 1. One-line API: returns compressed string directly
+    compact = compress(SAMPLE_PROMPT)
+
+    # 2. Callable object API with full stats
+    prism = PromptPrism(profile="optimal_80_20")
+    result = prism(SAMPLE_PROMPT, return_stats=True)
+    print(result.summary())
+    result.print_stats()
     print("\n--- Compressed Prompt ---\n")
-    print(result["compressed_prompt"])
+    print(compact)
 
 
 if __name__ == "__main__":

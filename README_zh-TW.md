@@ -176,6 +176,7 @@ flowchart LR
 PromptPrism/
 ├── src/
 │   └── prompt_prism/
+│       ├── api.py                   # 極簡高階介面 (compress / PromptPrism / CLI)
 │       ├── adaptive_compressor.py   # 核心 v3.0 結構感知自適應壓縮器
 │       ├── llmlingua_baseline.py    # LLMLingua-2 對照封裝模組
 │       ├── doc_loader.py            # 多格式文件解析器 (PDF/DOCX/ODT/XLSX/TXT)
@@ -251,24 +252,54 @@ git lfs pull
 
 ## 快速開始
 
-### Python API 呼叫
+### 1. 一行呼叫（最簡用法）
 
 ```python
-from prompt_prism import compress_prompt_adaptive, print_adaptive_compression_stats
+import prompt_prism
 
 prompt = """請檢查以下感測器數據並在超標時呼叫告警工具。
 {"name": "alert_node", "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}
 [{"id": "N1", "temp": -4.2}, {"id": "N2", "temp": -18.5}]
 """
 
-result = compress_prompt_adaptive(prompt)
-print_adaptive_compression_stats(result)
-print(result["compressed_prompt"])
+# 直接回傳壓縮後的字串
+compact = prompt_prism.compress(prompt)
+print(compact)
+
+# 若想查看壓縮率、耗時與模態偵測摘要：
+res = prompt_prism.compress(prompt, return_stats=True)
+print(res.summary())
 ```
 
-### 執行內建範例
+### 2. 可呼叫物件、多輪 Agent 訊息與文件直接壓縮
+
+```python
+from prompt_prism import PromptPrism
+
+prism = PromptPrism(profile="optimal_80_20")  # 自動掛載純 CPU ONNX Int8 模型
+
+# 像函式一樣直接呼叫
+compact = prism("你的混合模態 Prompt...")
+
+# 直接壓縮 OpenAI / Ollama 風格多輪對話 messages（預設壓縮 system 與 tool 角色）
+compact_messages = prism.compress_messages(messages)
+
+# 直接讀取並壓縮多格式文件 (PDF / DOCX / ODT / XLSX / TXT / JSON)
+compact_doc = prism.compress_file("benchmarks/sample_docs/ToolBench_真實API契約與調度基準.txt")
+```
+
+### 3. 命令列工具（CLI）
+
+執行 `pip install -e .` 後，可直接使用 `prompt-prism`（或 `python -m prompt_prism`）：
 
 ```bash
+# 直接壓縮文字並輸出統計摘要
+prompt-prism "你的長提示詞..." --stats
+
+# 直接壓縮檔案
+prompt-prism --file benchmarks/sample_docs/ToolBench_真實API契約與調度基準.txt --stats
+
+# 執行內建完整範例
 python benchmarks/quickstart_demo.py
 ```
 

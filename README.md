@@ -176,6 +176,7 @@ We evaluate how the four-tier POS prior weights $w_{\text{POS}}$ interact with t
 PromptPrism/
 ├── src/
 │   └── prompt_prism/
+│       ├── api.py                   # High-level 1-line API (compress / PromptPrism / CLI)
 │       ├── adaptive_compressor.py   # Core v3.0 structure-aware adaptive compressor
 │       ├── llmlingua_baseline.py    # LLMLingua-2 comparison wrapper
 │       ├── doc_loader.py            # Multi-format document extractor (PDF/DOCX/ODT/XLSX/TXT)
@@ -250,24 +251,54 @@ You can also override the model directory via `PROMPT_TAGGER_MODEL_DIR=/path/to/
 
 ## Quickstart
 
-### Python API
+### 1. One-Line Python API (Simplest)
 
 ```python
-from prompt_prism import compress_prompt_adaptive, print_adaptive_compression_stats
+import prompt_prism
 
 prompt = """Please inspect the sensor payload and call the tool if needed.
 {"name": "alert_node", "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}
 [{"id": "N1", "temp": -4.2}, {"id": "N2", "temp": -18.5}]
 """
 
-result = compress_prompt_adaptive(prompt)
-print_adaptive_compression_stats(result)
-print(result["compressed_prompt"])
+# Directly returns the compressed string
+compact = prompt_prism.compress(prompt)
+print(compact)
+
+# Optional: inspect compression ratio, latency, and detected blocks
+res = prompt_prism.compress(prompt, return_stats=True)
+print(res.summary())
 ```
 
-### Run Standalone Demo
+### 2. Callable Object, Multi-Turn Agent Messages & Files
+
+```python
+from prompt_prism import PromptPrism
+
+prism = PromptPrism(profile="optimal_80_20")  # Auto-loads CPU ONNX Int8 model
+
+# Call directly like a function
+compact = prism("Your heterogeneous prompt...")
+
+# Compress OpenAI / Ollama multi-turn agent messages (system & tool roles by default)
+compact_messages = prism.compress_messages(messages)
+
+# Extract & compress documents directly (PDF / DOCX / ODT / XLSX / TXT / JSON)
+compact_doc = prism.compress_file("benchmarks/sample_docs/ToolBench_真實API契約與調度基準.txt")
+```
+
+### 3. Command-Line Interface (CLI)
+
+After `pip install -e .`, you can invoke `prompt-prism` (or `python -m prompt_prism`) directly:
 
 ```bash
+# Compress inline text with stats
+prompt-prism "Your long prompt..." --stats
+
+# Compress a file
+prompt-prism --file benchmarks/sample_docs/ToolBench_真實API契約與調度基準.txt --stats
+
+# Run standalone demo
 python benchmarks/quickstart_demo.py
 ```
 
