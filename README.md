@@ -63,9 +63,9 @@ flowchart LR
 
 > **Evaluation Environment**: Local Ollama `qwen27b-iq4:latest` on RTX 4000 (20 GB) + RTX 2080 Ti (12 GB), 96 GB RAM. PromptPrism runs **100% on CPU (0 MB VRAM)**; equal-ratio LLMLingua-2 (`rate=0.85`) runs on GPU.
 
-### 1. Boundary Tagger Refactoring & Isolated 4-Modality Benchmarks (3,700 Samples)
+### 1. ONNX Int8 Boundary Tagger: Training Corpus & Isolated 4-Modality Benchmarks (3,700 Samples)
 
-Early prototypes trained primarily on AI-generated synthetic samples suffered from severe overfitting on real-world bilingual inputs. We rebuilt the boundary tagger training corpus using **12,500 real-world open-source bilingual samples**:
+The CPU ONNX Int8 boundary tagger (`bert-base-chinese` BIO token classifier) is trained on **12,500 real-world open-source bilingual samples**:
 
 | Modality | Samples | Open-Source Sources | ZH : EN Ratio |
 | :--- | :---: | :--- | :---: |
@@ -74,17 +74,16 @@ Early prototypes trained primarily on AI-generated synthetic samples suffered fr
 | **DATA** | 3,000 | Salesforce WikiSQL (3,000) | 10 : 90 |
 | **NARRATIVE** | 4,000 | Taiwan Civil & Criminal Law (1,000) + ToolBench (1,000) + Awesome ChatGPT Prompts (2,000) | 55 : 45 |
 
-Evaluated on **3,700 strictly isolated real-world benchmark samples** (zero source overlap with training data), comparing the legacy synthetic-trained tagger (**Old**) against the refactored corpus tagger (**New**):
+Evaluated on **3,700 strictly isolated real-world benchmark samples** (zero source overlap with training data):
 
-| Modality & Benchmark | Metric 1 (Strict Valid / Clean Pass) | Metric 2 (Recovered Valid / Purity) | Metric 3 (Structure Retention / Anti-Code) | CPU P50 Latency (EN / Bilingual) |
+| Modality & Benchmark | Strict Valid / Clean Pass (EN / Bilingual) | Recovered Valid / Purity (EN / Bilingual) | Structure Retention / Anti-Code (EN / Bilingual) | CPU P50 Latency (EN / Bilingual) |
 | :--- | :---: | :---: | :---: | :---: |
-| **CODE** (HumanEval 164 + MBPP 836) | Old: 95% / 13% → **New: 86% / 85%** | Old: 96% / 96% → **New: 95% / 96%** | Old: 96% / 96% → **New: 95% / 96%** (`def` AST) | 27.1 / 31.3 ms |
-| **SCHEMA** (UC Berkeley BFCL, 1,000) | Old: 0% / 0% → **New: 88% / 92%** | Old: 1% / 0% → **New: 99% / 98%** | Old: 1% / 0% → **New: 99% / 98%** (Required Keys) | 57.5 / 76.7 ms |
-| **DATA** (Stanford WTQ, 1,000) | Old: 0% / 0% → **New: 82% / 89%** | Old: 0% / 0% → **New: 97% / 98%** | Old: 0% / 0% → **New: 91% / 92%** (Headers) | 39.9 / 42.3 ms |
-| **NARRATIVE** (MeetingBank 500 + VCSUM 200) | Old: 0% / 4% → **New: 95.2% / 95%** | Old: 0% / 92.2% → **New: 99.4% / 99.7%** | Old: 0% / 99% → **New: 100% / 100%** (Anti-Code) | 48.3 / 261.3 ms |
+| **CODE** (HumanEval 164 + MBPP 836) | 86% / 85% | 95% / 96% | 95% / 96% (`def` AST) | 27.1 / 31.3 ms |
+| **SCHEMA** (UC Berkeley BFCL, 1,000) | 88% / 92% | **99% / 98%** | **99% / 98%** (Required Keys) | 57.5 / 76.7 ms |
+| **DATA** (Stanford WTQ, 1,000) | 82% / 89% | 97% / 98% | 91% / 92% (Headers) | 39.9 / 42.3 ms |
+| **NARRATIVE** (MeetingBank 500 + VCSUM 200) | **95.2% / 95.0%** (Clean Pass) | **99.4% / 99.7%** (Purity) | **100% / 100%** (Anti-Code) | 48.3 / 261.3 ms |
 
 - **Metric Definitions**: *Strict Valid* tests raw model-predicted spans directly via `ast.parse()` / `json.loads()` / `pd.read_csv(sep="|")`; *Recovered Valid* applies lightweight bracket/indentation/delimiter normalization; *Clean Pass* checks 100% zero false-structure alarms on pure prose; *Anti-Code* tests resistance to prose keywords like `class`, `import`, `return`, `for`.
-- On an additional **800-sample multi-modal A/B validation set**, strict Entity F1 jumped from `5.64%` → **`97.22%`** and token accuracy from `65.22%` → **`99.97%`** ([full A/B report](results/onnx_tagger/old_vs_new_ab_report.txt)).
 
 | CODE (HumanEval + MBPP) | SCHEMA (Berkeley BFCL) |
 | :---: | :---: |
@@ -207,7 +206,7 @@ PromptPrism/
 ├── results/
 │   ├── figures/                     # Publication-grade 300 DPI benchmark figures
 │   ├── tau2_qwen27b_iq4/            # τ²-bench summary CSVs & reports
-│   └── onnx_tagger/                 # ONNX tagger summary CSVs & A/B report
+│   └── onnx_tagger/                 # ONNX tagger summary CSVs
 ├── docs/
 │   └── data_sources.md              # Dataset & benchmark provenance notes
 ├── environment.yml                  # Default Anaconda environment (portable)

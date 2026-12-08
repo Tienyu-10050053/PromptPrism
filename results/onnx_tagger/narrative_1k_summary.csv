@@ -1,5 +1,5 @@
-﻿核心評測指標,舊模型 (EN / 雙語),新模型 (EN / 雙語),綜合平均增益 (Delta)
-"1. 純散文放行率 (Clean Pass Rate, 零誤切)",0% / 4%,95% / 95%,+93.3%
-2. 假結構抑制率 (Background Purity),0.0% / 92.2%,99.4% / 99.7%,+53.4%
-3. 假代碼抵抗率 (False Code Resistance),0.0% / 99.0%,100.0% / 100.0%,+50.5%
-4. 推論延遲中位數 (CPU P50 Latency),49.6 / 265.2 ms,48.3 / 261.3 ms,-2.62 ms
+﻿Metric,English Native,Bilingual Adversarial
+Clean Pass Rate (Zero False Alarms),95.2%,95.0%
+Background Purity,99.4%,99.7%
+Anti-Code Resistance,100.0%,100.0%
+CPU P50 Latency,48.3 ms,261.3 ms
