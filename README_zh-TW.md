@@ -9,29 +9,49 @@
 
 ---
 
-## 專案簡介
+## 研究動機與現有方法痛點
 
-多輪對話 LLM Agent 的上下文通常同時混雜了 **自然語言規範（`NARRATIVE`）**、**工具與 API 定義（`SCHEMA`）**、**結構化工具回傳資料（`DATA_INSTANCE`）** 與 **可執行程式碼（`CODE`）**。傳統通用剪枝方法（如 LLMLingua-2）將整段提示詞視為純文字統一刪除 Token，往往會破壞 JSON 語法、誤刪必填參數欄位、損毀程式碼識別碼，且容易造成額外 GPU 顯存與推論開銷。
+多輪對話 LLM Agent 的上下文通常同時混雜了 **自然語言規範（`NARRATIVE`）**、**工具與 API 定義（`SCHEMA`）**、**結構化工具回傳資料（`DATA_INSTANCE`）** 與 **可執行程式碼（`CODE`）**。
 
-**PromptPrism**（`v3.0_clean_universal_core`）採用 **零顯存 CPU ONNX Int8 邊界標註器** 結合 **分模態結構壓縮引擎**：
+### 現有通用型提示詞壓縮器（以 LLMLingua-2 為代表）的五大痛點
 
-1. **神經邊界與顯著度雙任務提取器（CPU ONNX Int8）**：基於微調之 `bert-base-chinese` BIO 標註模型並進行動態 Int8 量化（約 `97.7 MB`，佔用 **0 MB GPU VRAM**），在 CPU 上即時切分出 `CODE`、`SCHEMA`、`DATA_INSTANCE`、`NARRATIVE` 四大區塊並估算 Token 顯著度。
+通用型語意剪枝方法（如 **LLMLingua-2**）具備模型無關與長文本高壓縮率優勢，但在導入多輪 Tool-Use Agent 實務場景時，暴露出以下關鍵缺陷：
+
+| 現有方法痛點 | 在多輪 Tool-Use Agent 場景中的實際問題 |
+| :--- | :--- |
+| **1. 無視結構、語法破壞** | 將整段 Prompt 視為扁平純文字統一刪字，容易破壞 JSON 括號與引號、誤刪 Schema 必填參數或損毀程式碼識別碼。 |
+| **2. 固定壓縮率、人工試錯成本極高** | 必須人工為不同領域猜測固定 `rate`：預設值過激（如 `rate=0.55`）會導致任務成功率崩跌至 `35.3%`，逐領域微調又耗費極高試錯成本。 |
+| **3. 省 Token 卻更耗時（推論膨脹悖論）** | 語法與條件被誤剪後，Agent 被迫拉長思考鏈並反覆重試工具呼叫——即便將壓縮率對齊至 `-15%`，端到端平均耗時仍反較未壓縮基準暴增（`445.6 秒` vs. 原版 `370.0 秒`）。 |
+| **4. 無 GPU 環境延遲嚴重、搶佔顯存** | 實測壓縮 1,513 → 755 tokens 在 CPU 上需耗時 `5.153 秒`（GPU 為 `0.312 秒`）。在本地端執行時，放 GPU 會與主 LLM 搶佔 VRAM，放 CPU 則在 150 題中累積高達 `1,705.3 秒` 的驚人延遲。 |
+| **5. 特殊符號切分瑕疵** | 扁平子詞切分與剪枝容易在括號、冒號、縮排與表格分隔符處產生殘缺瑕疵。 |
+
+---
+
+## 核心方法：快慢雙路徑＋零顯存 ONNX Int8 分流壓縮
+
+**PromptPrism**（`v3.0_clean_universal_core`）如稜鏡般將混雜輸入拆解為四大語意光譜，以 **純 CPU 零顯存（0 MB VRAM）** 與 **免人工調參** 的方式進行分流處理：
+
+1. **規則快路徑 ＋ 神經慢路徑（Hybrid Fast/Slow Path）**：
+   - **規則快路徑**：針對可明確解析的純結構物件（如標準 JSON 工具回傳），直接繞過神經網路進行毫秒級無損結構精簡。
+   - **神經慢路徑（CPU ONNX Int8）**：僅異質混合或非標準文本才交由微調之 `bert-base-chinese` BIO 標註模型（動態 Int8 量化，約 `97.7 MB`，**0 MB GPU VRAM**）即時切分四大模態邊界並估算 Token 顯著度。
 2. **結構感知分流壓縮**：
-   - **`CODE`**：無損完整保留（保護 AST 語法、縮排階層與識別碼）。
-   - **`SCHEMA`**：將冗長 JSON Schema 無損轉換為精簡 TypeScript 介面簽章。
-   - **`DATA_INSTANCE`**：一階正規化（1NF）同構紀錄陣列自動轉為緊湊 CSV，巢狀結構輸出標準緊湊 JSON。
+   - **`CODE`**：**100% 無損完整保留**（保護 AST 語法、縮排階層與識別碼）。
+   - **`SCHEMA`**：將冗長 JSON / YAML Schema 無損轉換為精簡 **TypeScript DSL** 介面簽章。
+   - **`DATA_INSTANCE`**：一階正規化（1NF）同構紀錄陣列自動轉為扁平 **CSV 矩陣**；巢狀物件輸出標準最小化緊湊 JSON。
    - **`NARRATIVE`**：結合四級詞性先驗權重與神經顯著度進行字句級剪枝：
      $$I = \lambda \cdot S_{\text{neural}} + (1 - \lambda) \cdot w_{\text{POS}}$$
      預設組態 `optimal_80_20` 採用 $\lambda = 0.35$、$w_{\text{POS}} = (1.00, 0.80, 0.20, 0.00)$、廢字門檻 $= 0.45$、廢句門檻 $= 0.48$。
 
 ```mermaid
 flowchart LR
-    P["混合模態 Agent Prompt"] --> T["ONNX Int8 邊界標註器\n(CPU, 0 MB VRAM)"]
-    T --> C["CODE\n無損保留"]
-    T --> S["SCHEMA\nJSON Schema -> TypeScript"]
-    T --> D["DATA_INSTANCE\n1NF -> CSV / 巢狀 -> 緊湊 JSON"]
+    P["混合模態 Agent Prompt"] --> R{"標準純 JSON / 表格?"}
+    R -- "是 (規則快路徑)" --> D["DATA_INSTANCE\n1NF -> CSV / 緊湊 JSON"]
+    R -- "否 (神經慢路徑)" --> T["ONNX Int8 邊界標註器\n(純 CPU, 0 MB VRAM)"]
+    T --> C["CODE\n100% 無損保留"]
+    T --> S["SCHEMA\nJSON Schema -> TypeScript DSL"]
+    T --> D
     T --> N["NARRATIVE\n詞性先驗 + 神經顯著度剪枝"]
-    C --> O["重組後精簡 Prompt"]
+    C --> O["結構重組精簡 Prompt"]
     S --> O
     D --> O
     N --> O
@@ -41,37 +61,112 @@ flowchart LR
 
 ## 核心實驗成果
 
-### 1. τ²-bench 多輪 Agent 端到端評測（`qwen27b-iq4:latest`，橫跨 Retail / Airline / Telecom 共 150 題）
+> **實驗環境**：本地 Ollama `qwen27b-iq4:latest`；硬體為 RTX 4000 (20 GB) + RTX 2080 Ti (12 GB) + 96 GB RAM。PromptPrism 全程於 **純 CPU（0 MB VRAM）** 執行；對等壓縮率對照組 LLMLingua-2（`rate=0.85`）於 GPU 執行。
 
-| 實驗策略 | 任務成功率 (Pass@1) | 關鍵工具命中率 | 工具調用合法率 | 全鏈路壓縮率 | 平均單題耗時 | 壓縮器總開銷 (150 題) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **未壓縮基準 (Raw)** | 61.3% (92/150) | 82.9% | **99.3%** | 0.0% | 370.0 秒 | 0.0 秒 |
-| **LLMLingua-2 (`rate=0.55`, CPU)** | 35.3% (53/150) | 75.9% | 99.0% | -40.9% | 575.2 秒 | 1,705.3 秒 |
-| **LLMLingua-2 (`rate=0.85`, GPU)** | 62.7% (94/150) | **85.4%** | 98.9% | -15.0% | 445.6 秒 | 376.8 秒 |
-| **PromptPrism v3.0 (`optimal_80_20`, CPU)** | **62.7% (94/150)** | 84.1% | 98.8% | **-15.1%** | **385.3 秒** | **95.7 秒** |
-| **PromptPrism v3.0 (`calibrated_60_40`, CPU)** | **65.3% (98/150)** | 83.3% | 98.1% | -14.9% | 404.7 秒 | 102.3 秒 |
-| **PromptPrism v3.0 (`uncalibrated_60_40`, CPU)** | 43.3% (65/150) | 81.7% | 98.6% | -57.5% | 351.6 秒 | 92.1 秒 |
+### 1. Token 邊界分類器重構與單類別基準評測（3,700 題真實隔離題庫）
 
-> 完整總表 CSV 與各領域分項報告請見 [`results/tau2_qwen27b_iq4/`](results/tau2_qwen27b_iq4/)。
+初代分類模型因訓練資料多源於 AI 合成、樣式單調重複，導致在真實雙語混合場景存在嚴重過擬合。重構後改由各大開源資料集建構 **12,500 筆真實雙語語料**：
 
-| 任務成功率比較 | 工具調用指標 |
-| :---: | :---: |
-| ![Success Rate](results/figures/tau2_chart_1_success_rate.png) | ![Tool Metrics](results/figures/tau2_chart_2_tool_metrics.png) |
+| 模態類別 | 訓練樣本數 | 公開資料來源 | 中英比例 (ZH : EN) |
+| :--- | :---: | :--- | :---: |
+| **CODE（程式碼）** | 3,000 筆 | CodeAlpaca-20k (1,500) + CPython 官方標準庫 (1,500) | 15 : 85 |
+| **SCHEMA（工具規格）** | 2,500 筆 | OpenBMB ToolBench (2,500) | 45 : 55 |
+| **DATA（數據表格）** | 3,000 筆 | Salesforce WikiSQL (3,000) | 10 : 90 |
+| **NARRATIVE（散文）** | 4,000 筆 | 全國法規資料庫民法/刑法 (1,000) + ToolBench (1,000) + Awesome ChatGPT Prompts (2,000) | 55 : 45 |
 
-| 推論延遲比較 | 全鏈路壓縮率 |
-| :---: | :---: |
-| ![Latency](results/figures/tau2_chart_3_latency.png) | ![Compression Ratio](results/figures/tau2_chart_4_compression_ratio.png) |
+在保證與訓練資料來源**完全隔離**的前提下，針對四大領域共 **3,700 題** 公開基準題庫進行新舊模型對比：
 
-### 2. ONNX Int8 邊界標註器評測（四大模態共 3,700 題真實資料集）
-
-| 模態與評測基準 | 裸切直接合法率 (英文 / 雙語) | 容錯修復合法率 (英文 / 雙語) | 關鍵結構保留率 (英文 / 雙語) | CPU P50 延遲 |
+| 模態與評測基準 | 指標 1（裸切合法率 / 純散文放行率） | 指標 2（容錯修復合法率 / 背景純度） | 指標 3（關鍵結構保留 / 假程式碼抵抗） | CPU P50 延遲 (英 / 雙語) |
 | :--- | :---: | :---: | :---: | :---: |
-| **CODE** (HumanEval + MBPP, 1,000 題) | 86% / 85% | 95% / 96% | 95% / 96%（函式定義） | 27.1 / 31.3 ms |
-| **SCHEMA** (Berkeley BFCL, 1,000 題) | 88% / 92% | **99% / 98%** | **99% / 98%**（必填參數） | 57.5 / 76.7 ms |
-| **DATA** (Stanford WTQ, 1,000 題) | 82% / 89% | 97% / 98% | 91% / 92%（表頭欄位） | 39.9 / 42.3 ms |
-| **NARRATIVE** (MeetingBank + VCSUM, 700 題) | **95% / 95%**（零誤切放行） | **99.4% / 99.7%**（背景純度） | **100% / 100%**（假代碼抵抗） | 48.3 / 261.3 ms |
+| **CODE** (HumanEval 164 + MBPP 836) | 舊: 95% / 13% → **新: 86% / 85%** | 舊: 96% / 96% → **新: 95% / 96%** | 舊: 96% / 96% → **新: 95% / 96%**（函式 AST） | 27.1 / 31.3 ms |
+| **SCHEMA** (UC Berkeley BFCL, 1,000) | 舊: 0% / 0% → **新: 88% / 92%** | 舊: 1% / 0% → **新: 99% / 98%** | 舊: 1% / 0% → **新: 99% / 98%**（必填參數） | 57.5 / 76.7 ms |
+| **DATA** (Stanford WTQ, 1,000) | 舊: 0% / 0% → **新: 82% / 89%** | 舊: 0% / 0% → **新: 97% / 98%** | 舊: 0% / 0% → **新: 91% / 92%**（表頭欄位） | 39.9 / 42.3 ms |
+| **NARRATIVE** (MeetingBank 500 + VCSUM 200) | 舊: 0% / 4% → **新: 95.2% / 95%** | 舊: 0% / 92.2% → **新: 99.4% / 99.7%** | 舊: 0% / 99% → **新: 100% / 100%**（抗偽關鍵字） | 48.3 / 261.3 ms |
 
-> 完整 ONNX 數據與群組直條圖請見 [`results/onnx_tagger/`](results/onnx_tagger/) 與 [`results/figures/`](results/figures/)。
+- **指標定義**：*裸切合法率* 直接驗證模型原始輸出能否通過 `ast.parse()` / `json.loads()` / `pd.read_csv(sep="|")`；*容錯修復合法率* 加上輕量括號、縮排或分隔符正規化修補；*純散文放行率* 檢驗無結構純文字是否 100% 零誤切放行；*假程式碼抵抗率* 檢驗散文中出現 `class`、`import`、`return`、`for` 等詞時是否不被誤判為程式碼。
+- 於額外 **800 筆多模態驗證集 A/B 評估**中，Strict Entity F1 由 `5.64%` 大幅躍升至 **`97.22%`**，Token 粗分類準確率由 `65.22%` 提升至 **`99.97%`**（詳見 [新舊 A/B 評估報告](results/onnx_tagger/old_vs_new_ab_report.txt)）。
+
+| CODE (HumanEval + MBPP) | SCHEMA (Berkeley BFCL) |
+| :---: | :---: |
+| ![CODE Benchmark](results/figures/onnx_1_code_benchmark.png) | ![SCHEMA Benchmark](results/figures/onnx_2_schema_benchmark.png) |
+
+| DATA (Stanford WTQ) | NARRATIVE (MeetingBank + VCSUM) |
+| :---: | :---: |
+| ![DATA Benchmark](results/figures/onnx_3_data_benchmark.png) | ![NARRATIVE Benchmark](results/figures/onnx_4_narrative_benchmark.png) |
+
+---
+
+### 2. τ²-bench 多輪 Agent 端到端評測（對等壓縮率公平對比，150 題）
+
+為避免壓縮率不對等造成比較失真，主實驗將 LLMLingua-2 調整至與 PromptPrism 全局壓縮率一致的 **對等基準（`rate=0.85`，全鏈路 `-15.0%`，GPU 執行）**，與 **免人工調參的 PromptPrism（`optimal_80_20`，全鏈路 `-15.1%`，純 CPU 執行）** 橫跨 Retail / Airline / Telecom 共 150 題進行公平對比（評分嚴格比對最終資料庫狀態）：
+
+| 實驗策略（對齊約 `-15%` 壓縮率） | 綜合成功率 (Pass@1) | 電商 / 航空 / 電信 | 關鍵工具命中率 | 工具調用合法率 | 全鏈路壓縮率 | 平均單題耗時 | 150 題壓縮開銷 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **未壓縮基準 (Raw)** | 61.3% (92/150) | 68% / 74% / 42% | 82.9% | **99.3%** | 0.0% | 370.0 秒 | 0.0 秒 |
+| **LLMLingua-2 (`rate=0.85`, GPU)** | **62.7% (94/150)** | 66% / **80%** / 42% | **85.4%** | 98.9% | -15.0% | 445.6 秒 (+20.4%) | 376.8 秒 (GPU) |
+| **PromptPrism (`optimal_80_20`, 純 CPU)** | **62.7% (94/150)** | **70%** / 74% / **44%** | 84.1% | 98.8% | **-15.1%** | **385.3 秒（較微軟快 -13.5%）** | **95.7 秒（0 MB 顯存）** |
+
+#### 三者共同成功交集對比（70 題同題耗時與壓縮率）
+
+為排除「提早失敗結束」或「無效工具調用」造成的平均值偏差，進一步抽取 **三者皆成功解題的 70 題交集**（`Raw ∩ LLMLingua-2 r=0.85 ∩ PromptPrism`：電商 19 題、航空 32 題、電信 19 題）進行同題對照：
+
+| 策略（70 題共同成功交集） | 電商均時 | 航空均時 | 電信均時 | 綜合交集均時 | 交集壓縮率 | 同題勝率 vs. LLMLingua-2 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **未壓縮基準 (Raw)** | 259.8 秒 | 351.0 秒 | 286.6 秒 | 308.8 秒 | 0.0% | — |
+| **LLMLingua-2 (`rate=0.85`, GPU)** | 333.7 秒 | 490.4 秒 (+39.7%) | 368.6 秒 (+28.6%) | 414.8 秒 (+34.3%) | -14.6% | — |
+| **PromptPrism (`optimal_80_20`, 純 CPU)** | **279.4 秒** | **371.5 秒** | **299.1 秒** | **326.8 秒（快 -21.2% / -88.0 秒）** | **-15.1%** | **74.3%** |
+
+| 對等壓縮率任務成功率 | 各領域自適應壓縮比例 |
+| :---: | :---: |
+| ![Success Rate](results/figures/tau2_equal_1_success_rate.png) | ![Compression Ratio](results/figures/tau2_equal_2_compression_ratio.png) |
+
+| 全量 150 題平均單題推論耗時 | 70 題共同成功交集同題推論耗時 |
+| :---: | :---: |
+| ![End-to-End Latency](results/figures/tau2_equal_3_latency.png) | ![Intersection Latency](results/figures/tau2_equal_4_intersection_latency.png) |
+
+#### 各領域自適應壓縮率機制解析
+- **電商零售（全鏈路 `-22.8%`）**：靜態政策壓縮 `-12.2%`，但換貨與查單過程頻繁回傳含大量縮排空白的商品/訂單 JSON；經無損精簡後動態工具回傳壓縮達 **`-30.8%`**，壓縮幅度反超 LLMLingua-2（`-19.3%`）且維持 100% JSON 合法。
+- **航空訂票（全鏈路 `-14.4%`）**：靜態艙等與退改簽政策壓縮 `-12.9%`，搭配航班與訂位紀錄 JSON 無損精簡（`-16.0%`）。
+- **電信客服（全鏈路 `-8.2%`）**：靜態排障手冊長達約 2.3 萬字元且充斥嚴格條件分支（僅溫和精簡 `-8.9%`），動態回傳則為已極度緊湊的 Python 物件字串（自動辨識高資訊密度，動態壓縮 `0.0%` 零誤傷）——反觀固定比例剪枝在電信強砍 `-11.7%`，導致同題推理均時反增至 `368.6 秒`（`+28.6%`）。
+
+> **補充觀察：不對等預設壓縮率之固定比例脆弱性（`LLMLingua-2 rate=0.55`, `-40.9%`）**：若不經人工針對領域反覆調參，直接採用 LLMLingua-2 預設 `rate=0.55`，綜合 Pass@1 會暴跌至 **`35.3%`（53/150）**（電商更崩潰至 `22.0%`），平均單題耗時暴增至 **`575.2 秒`**（電商因 JSON 遭破壞引發平均 18.3 輪重試，耗時 `+108.8%`）；即便在 46 題共同成功交集上，其均時仍達 `417.1 秒`（PromptPrism 為 `316.1 秒`，快 `-24.2%`）。因雙方壓縮率基準不同（`-40.9%` vs. `-15.1%`），此數據僅作為「固定壓縮率未調參風險」之參考，不與對等壓縮率主實驗混談。完整總表 CSV 與分項報告請見 [`results/tau2_qwen27b_iq4/`](results/tau2_qwen27b_iq4/)。
+
+---
+
+### 3. 壓縮器計算成本對比（時間與顯存）
+
+| 壓縮方法 | 執行硬體 | 150 題總壓縮開銷 | 單題平均 / 中位數 | 速度比較 |
+| :--- | :---: | :---: | :---: | :---: |
+| **LLMLingua-2 (CPU)** | CPU | 1,705.33 秒 | 11.37 秒 / 8.00 秒 | 慢 17.8× |
+| **LLMLingua-2 (GPU)** | GPU（佔 VRAM） | 376.79 秒 | 2.51 秒 / 1.95 秒 | 慢 3.9× |
+| **PromptPrism (`optimal_80_20`)** | **純 CPU（0 MB VRAM）** | **95.70 秒** | **0.64 秒 / 0.008 秒** | **基準（最快）** |
+
+即便單獨觀察 **100% 必須進入 ONNX Int8 神經慢路徑的電信客服領域**（工具回傳為 Python 物件字串、無法走規則快路徑），PromptPrism 在純 CPU 上的壓縮速度依然大幅領先 LLMLingua-2 GPU 與 CPU 版本：
+
+| 領域 / 統計範圍 | PromptPrism（純 CPU） | LLMLingua-2（GPU） | LLMLingua-2（CPU） | 路徑與速度倍率 |
+| :--- | :---: | :---: | :---: | :--- |
+| **電商（`task01–49`）** | 中位數 `0.004 秒` / 平均 `0.004 秒` | — | — | 政策快取後 100% 走 JSON 快路徑 |
+| **航空（`task01–49`）** | 中位數 `0.003 秒` / 平均 `0.911 秒` | — | — | 快路徑與慢路徑約各半 |
+| **電信（`task01–49`, 100% ONNX）** | **中位數 `0.493 秒` / 平均 `0.685 秒`** | 中位數 `1.731 秒` / 平均 `1.943 秒` | 中位數 `5.684 秒` / 平均 `6.645 秒` | **中位數比 GPU 快 3.5×、比 CPU 快 11.5×** |
+| **電信（全 50 題含靜態手冊）** | **總計 `44.76 秒`（中位數 `0.508 秒`）** | 總計 `97.17 秒`（中位數 `1.732 秒`） | 總計 `342.12 秒`（中位數 `5.845 秒`） | **總計比 GPU 快 2.2×、比 CPU 快 7.6×** |
+
+![Compressor Overhead](results/figures/tau2_compressor_overhead.png)
+
+---
+
+### 4. 消融實驗：詞性先驗權重（POS Weights）與門檻連動驗證
+
+針對 `NARRATIVE` 模組中 $I = 0.35 \cdot S_{\text{neural}} + 0.65 \cdot w_{\text{POS}}$ 的詞性權重與刪除門檻進行消融測試：
+
+| 實驗組別 | 綜合成功率 (150 題) | 電商 / 航空 / 電信 | 全鏈路壓縮率 | 名詞最低分 ($0.65 \cdot w_{\text{名詞}}$) | 副詞最高分 ($0.65 \cdot w_{\text{副詞}} + 0.35$) | 刪除門檻 (字 / 句) | 名詞是否受絕對保護？ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`optimal_80_20`（0.8/0.2 強極化）** | 62.7% (94/150) | 70% / 74% / 44% | -15.1% | `0.52` | `0.48` | `0.45 / 0.48` | 是（`0.52 > 0.48`） |
+| **`calibrated_60_40`（0.6/0.4 門檻連動）** | 65.3% (98/150) | 70% / 82% / 44% | -14.9% | `0.39` | `0.61` | `0.35 / 0.38` | 是（`0.39 > 0.38`） |
+| **`uncalibrated_60_40`（0.6/0.4 固定門檻）** | 43.3% (65/150) | 76% / 26% / 28% | -57.5% | `0.39` | `0.61` | `0.45 / 0.48` | **否（`0.39 < 0.45`）** |
+
+**關鍵數學驗證與誠實分析**：實際比對壓縮後文本發現，`0.8/0.2 強極化` 與 `0.6/0.4 門檻連動` 兩組在電商領域產出 **100% 完全相同**，航空與電信亦僅相差 **1 行**（因為兩組在數學邊界上皆嚴格滿足「名詞最低分 > 刪除門檻」，62.7% 與 65.3% 的差異主要反映模型採樣波動）。然而一旦降低詞性權重對比卻未同步連動門檻（`uncalibrated_60_40`），實詞名詞最低分（`0.39`）即跌破刪除線（`0.45`），導致破壞性壓縮至 `-57.5%`，航空與電信成功率驟降至 `26%` / `28%`。
+
+![POS Ablation](results/figures/tau2_ablation_pos_weights.png)
 
 ---
 
@@ -109,13 +204,13 @@ PromptPrism/
 ├── models/
 │   └── prompt_boundary_tagger/      # 預訓練 ONNX Int8 推論權重（由 Git LFS 追蹤）
 ├── results/
-│   ├── figures/                     # 代表性實驗圖表
+│   ├── figures/                     # 300 DPI 正式實驗圖表
 │   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要 CSV 與報告
 │   └── onnx_tagger/                 # ONNX 標註器摘要 CSV 與新舊 A/B 報告
 ├── docs/
 │   └── data_sources.md              # 資料集與評測基準來源紀錄
 ├── environment.yml                  # 預設 Anaconda 環境檔（跨平台通用）
-├── environment.workstation.yml      # Windows RTX4000 (CUDA 12.1) 完整鎖定環境快照
+├── environment.workstation.yml      # Windows CUDA 12.1 完整鎖定環境快照
 ├── pyproject.toml
 ├── requirements.txt
 └── LICENSE
@@ -132,7 +227,7 @@ PromptPrism/
 conda env create -f environment.yml
 conda activate PromptPrism
 
-# 若需在同規格 Windows RTX4000 (CUDA 12.1) 工作站完全鎖定重現：
+# 若需在同規格 Windows CUDA 12.1 工作站完全鎖定重現：
 # conda env create -f environment.workstation.yml
 # conda activate PromptPrism
 
@@ -183,7 +278,7 @@ python benchmarks/quickstart_demo.py
 
 ### τ²-bench 五組統一評測
 
-1. 於同一環境安裝 [sierra-research/tau2-bench](https://github.com/sierra-research/tau2-bench)。
+1. 於同一 Anaconda 環境安裝 [sierra-research/tau2-bench](https://github.com/sierra-research/tau2-bench)。
 2. 啟動本地 Ollama 服務（預設 `http://localhost:11434`）並準備評測模型（如 `qwen27b-iq4:latest`）。
 3. 執行評測腳本：
 
@@ -209,6 +304,17 @@ python training/tagger/5_export_onnx.py
 
 ---
 
+## 研究定位與未來展望
+
+本研究並非單純追求極限壓縮率或單次回應加速，而是針對現有通用型壓縮工具在純散文／長文本以外場域的缺陷，提出一套 **「免調參、結構零破壞、純 CPU 輕量分流壓縮」** 的整合架構。
+
+**未來展望**：
+- 擴展至更多不同規模與架構之開源／商用大型語言模型進行驗證。
+- 與各單一領域（程式碼、Schema、表格）專屬壓縮 SOTA 方法進行細粒度對照。
+- 尋求更大樣本基數之多輪 Agent 基準測試以進一步降低單題採樣波動。
+
+---
+
 ## 授權條款
 
-本專案採用 [MIT License](LICENSE) 釋出。專案中使用之第三方評測資料集與基準框架（如 τ²-bench、BFCL、HumanEval、WikiTableQuestions、LLMLingua-2）均依循其各自原授權條款。
+本專案採用 [MIT License](LICENSE) 釋出。專案中使用之第三方評測資料集與基準框架（如 τ²-bench、BFCL、HumanEval、MBPP、WikiTableQuestions、MeetingBank、LongBench-VCSUM、LLMLingua-2）均依循其各自原授權條款。
