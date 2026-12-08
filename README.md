@@ -209,7 +209,8 @@ PromptPrism/
 │   └── onnx_tagger/                 # ONNX tagger summary CSVs
 ├── docs/
 │   ├── data_sources.md              # Dataset & benchmark provenance notes
-│   └── ollama_setup.md              # Local GGUF / Ollama & WSL2 serving guide (`qwen27b-iq4`)
+│   ├── ollama_setup.md              # Local GGUF / Ollama & WSL2 serving guide (EN)
+│   └── ollama_setup_zh-TW.md        # Local GGUF / Ollama & WSL2 serving guide (zh-TW)
 ├── environment.yml                  # Default Anaconda environment (portable)
 ├── environment.workstation.yml      # Exact Windows CUDA 12.1 Anaconda lock snapshot
 ├── pyproject.toml

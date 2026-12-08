@@ -209,7 +209,8 @@ PromptPrism/
 │   └── onnx_tagger/                 # ONNX 標註器摘要 CSV
 ├── docs/
 │   ├── data_sources.md              # 資料集與評測基準來源紀錄
-│   └── ollama_setup.md              # 本地 GGUF / Ollama 與 WSL2 模型部署指南（`qwen27b-iq4`）
+│   ├── ollama_setup.md              # 本地 GGUF / Ollama 與 WSL2 模型部署指南 (EN)
+│   └── ollama_setup_zh-TW.md        # 本地 GGUF / Ollama 與 WSL2 模型部署指南 (繁體中文)
 ├── environment.yml                  # 預設 Anaconda 環境檔（跨平台通用）
 ├── environment.workstation.yml      # Windows CUDA 12.1 完整鎖定環境快照
 ├── pyproject.toml
@@ -310,7 +311,7 @@ python benchmarks/quickstart_demo.py
 ### τ²-bench 五組統一評測
 
 1. 於同一 Anaconda 環境安裝 [sierra-research/tau2-bench](https://github.com/sierra-research/tau2-bench)。
-2. 建立自訂評測模型 `qwen27b-iq4:latest`（`num_ctx 16384`、`temperature 0`）並啟動本地 Ollama 服務（預設 `http://localhost:11434`），完整 GGUF 下載、`Modelfile` 與 Windows／WSL2 跨系統連線設定請見 [`docs/ollama_setup.md`](docs/ollama_setup.md)。
+2. 建立自訂評測模型 `qwen27b-iq4:latest`（`num_ctx 16384`、`temperature 0`）並啟動本地 Ollama 服務（預設 `http://localhost:11434`），完整 GGUF 下載、`Modelfile` 與 Windows／WSL2 跨系統連線設定請見 [`docs/ollama_setup_zh-TW.md`](docs/ollama_setup_zh-TW.md)。
 3. 執行評測腳本：
 
 ```bash

@@ -1,5 +1,7 @@
 # Local LLM Model Setup (`qwen27b-iq4:latest` via Ollama)
 
+[English](ollama_setup.md) | [繁體中文](ollama_setup_zh-TW.md)
+
 The τ²-bench experiments in PromptPrism use a custom local Ollama model (`qwen27b-iq4:latest`) built from the Unsloth GGUF quantization of **Qwen3.8-27B** with a 16K context window and deterministic decoding (`temperature 0`). Because `qwen27b-iq4` is a locally created Ollama model rather than a public Ollama Hub tag, follow the steps below to reproduce the exact evaluation setup.
 
 ---
