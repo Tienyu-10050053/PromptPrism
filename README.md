@@ -40,7 +40,7 @@ While general-purpose token-pruning compressors such as **LLMLingua-2** are mode
    - **`DATA_INSTANCE`** → Flat 1NF homogeneous record lists are converted into compact **CSV** matrices; nested JSON payloads are serialized as minimal valid JSON.
    - **`NARRATIVE`** → Pruned using a four-tier POS prior fused with neural salience:
      $$I = \lambda \cdot S_{\text{neural}} + (1 - \lambda) \cdot w_{\text{POS}}$$
-     Default profile `optimal_80_20` uses $\lambda = 0.35$, $w_{\text{POS}} = (1.00, 0.80, 0.20, 0.00)$, token threshold $= 0.45$, and clause threshold $= 0.48$.
+     Default profile `calibrated_60_40` (threshold-coupled 60/40) uses $\lambda = 0.35$, $w_{\text{POS}} = (1.00, 0.60, 0.40, 0.00)$, token threshold $= 0.35$, and clause threshold $= 0.38$.
 
 ```mermaid
 flowchart LR
@@ -275,7 +275,7 @@ print(res.summary())
 ```python
 from prompt_prism import PromptPrism
 
-prism = PromptPrism(profile="optimal_80_20")  # Auto-loads CPU ONNX Int8 model
+prism = PromptPrism()  # Default: calibrated_60_40, auto-loads CPU ONNX Int8 model
 
 # Call directly like a function
 compact = prism("Your heterogeneous prompt...")

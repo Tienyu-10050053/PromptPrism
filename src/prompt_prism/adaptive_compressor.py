@@ -31,20 +31,20 @@ COMPRESSOR_CHANGELOG: List[str] = [
 # =====================================================================
 # ★ 全域參數組單鍵切換開關 (改 ACTIVE_PROFILE 即可切換配置)
 # =====================================================================
-ACTIVE_PROFILE: str = "optimal_80_20"
+ACTIVE_PROFILE: str = "calibrated_60_40"
 
 PRUNING_PROFILES: Dict[str, Dict[str, Any]] = {
+    "calibrated_60_40": {
+        "pos_weights": (1.00, 0.60, 0.40, 0.00),
+        "lam": 0.35,               # 預設門檻連動配置: I = 0.35 * S_neural + 0.65 * w_POS
+        "token_threshold": 0.35,   # 廢字門檻: 0.35 (實詞最低 0.39 必留)
+        "clause_threshold": 0.38,  # 廢句門檻: 0.38 (名詞底線 0.39 > 0.38，確保實詞絕對保護)
+    },
     "optimal_80_20": {
         "pos_weights": (1.00, 0.80, 0.20, 0.00),
         "lam": 0.35,               # 算分公式: I = 0.35 * S_neural + 0.65 * w_POS
         "token_threshold": 0.45,   # 廢字門檻: 0.45 (實詞最低 0.52 必留，常規虛詞 0.13~0.44 剔除)
         "clause_threshold": 0.48,  # 廢句門檻: 0.48 (對應虛詞極限上界 0.35*1.0 + 0.65*0.20 = 0.48)
-    },
-    "calibrated_60_40": {
-        "pos_weights": (1.00, 0.60, 0.40, 0.00),
-        "lam": 0.35,
-        "token_threshold": 0.35,
-        "clause_threshold": 0.38,
     },
     "uncalibrated_60_40": {
         "pos_weights": (1.00, 0.60, 0.40, 0.00),

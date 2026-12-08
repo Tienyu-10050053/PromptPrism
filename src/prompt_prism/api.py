@@ -96,7 +96,7 @@ class PromptPrism:
 
     def __init__(
         self,
-        profile: str = "optimal_80_20",
+        profile: str = "calibrated_60_40",
         *,
         use_neural: bool = True,
         model_dir: Optional[Union[str, Path]] = None,
@@ -228,7 +228,7 @@ def _get_default_prism() -> PromptPrism:
 def compress(
     text: str,
     *,
-    profile: str = "optimal_80_20",
+    profile: str = "calibrated_60_40",
     use_neural: bool = True,
     model_dir: Optional[Union[str, Path]] = None,
     return_stats: Literal[False] = False,
@@ -239,7 +239,7 @@ def compress(
 def compress(
     text: str,
     *,
-    profile: str = "optimal_80_20",
+    profile: str = "calibrated_60_40",
     use_neural: bool = True,
     model_dir: Optional[Union[str, Path]] = None,
     return_stats: Literal[True],
@@ -249,7 +249,7 @@ def compress(
 def compress(
     text: str,
     *,
-    profile: str = "optimal_80_20",
+    profile: str = "calibrated_60_40",
     use_neural: bool = True,
     model_dir: Optional[Union[str, Path]] = None,
     return_stats: bool = False,
@@ -260,7 +260,7 @@ def compress(
         >>> import prompt_prism
         >>> compact = prompt_prism.compress("Your mixed prompt...")
     """
-    if profile == "optimal_80_20" and use_neural and model_dir is None:
+    if profile == "calibrated_60_40" and use_neural and model_dir is None:
         prism = _get_default_prism()
     else:
         prism = PromptPrism(profile=profile, use_neural=use_neural, model_dir=model_dir)
@@ -271,7 +271,7 @@ def compress(
 def compress_file(
     path: Union[str, Path],
     *,
-    profile: str = "optimal_80_20",
+    profile: str = "calibrated_60_40",
     use_neural: bool = True,
     model_dir: Optional[Union[str, Path]] = None,
     return_stats: Literal[False] = False,
@@ -282,7 +282,7 @@ def compress_file(
 def compress_file(
     path: Union[str, Path],
     *,
-    profile: str = "optimal_80_20",
+    profile: str = "calibrated_60_40",
     use_neural: bool = True,
     model_dir: Optional[Union[str, Path]] = None,
     return_stats: Literal[True],
@@ -292,7 +292,7 @@ def compress_file(
 def compress_file(
     path: Union[str, Path],
     *,
-    profile: str = "optimal_80_20",
+    profile: str = "calibrated_60_40",
     use_neural: bool = True,
     model_dir: Optional[Union[str, Path]] = None,
     return_stats: bool = False,
@@ -307,7 +307,7 @@ def compress_messages(
     *,
     roles: Iterable[str] = ("system", "tool"),
     min_chars: int = 80,
-    profile: str = "optimal_80_20",
+    profile: str = "calibrated_60_40",
     use_neural: bool = True,
     model_dir: Optional[Union[str, Path]] = None,
 ) -> List[Dict[str, Any]]:
@@ -342,9 +342,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "-p",
         "--profile",
-        default="optimal_80_20",
+        default="calibrated_60_40",
         choices=sorted(_ac.PRUNING_PROFILES.keys()),
-        help="Narrative pruning profile (default: optimal_80_20).",
+        help="Narrative pruning profile (default: calibrated_60_40).",
     )
     parser.add_argument(
         "--model-dir",

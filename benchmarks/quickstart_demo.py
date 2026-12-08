@@ -58,7 +58,7 @@ def main() -> None:
     compact = compress(SAMPLE_PROMPT)
 
     # 2. Callable object API with full stats
-    prism = PromptPrism(profile="optimal_80_20")
+    prism = PromptPrism(profile="calibrated_60_40")
     result = prism(SAMPLE_PROMPT, return_stats=True)
     print(result.summary())
     result.print_stats()

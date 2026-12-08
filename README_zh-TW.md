@@ -40,7 +40,7 @@
    - **`DATA_INSTANCE`**：一階正規化（1NF）同構紀錄陣列自動轉為扁平 **CSV 矩陣**；巢狀物件輸出標準最小化緊湊 JSON。
    - **`NARRATIVE`**：結合四級詞性先驗權重與神經顯著度進行字句級剪枝：
      $$I = \lambda \cdot S_{\text{neural}} + (1 - \lambda) \cdot w_{\text{POS}}$$
-     預設組態 `optimal_80_20` 採用 $\lambda = 0.35$、$w_{\text{POS}} = (1.00, 0.80, 0.20, 0.00)$、廢字門檻 $= 0.45$、廢句門檻 $= 0.48$。
+     預設組態 `calibrated_60_40`（0.6/0.4 門檻連動）採用 $\lambda = 0.35$、$w_{\text{POS}} = (1.00, 0.60, 0.40, 0.00)$、廢字門檻 $= 0.35$、廢句門檻 $= 0.38$。
 
 ```mermaid
 flowchart LR
@@ -276,7 +276,7 @@ print(res.summary())
 ```python
 from prompt_prism import PromptPrism
 
-prism = PromptPrism(profile="optimal_80_20")  # 自動掛載純 CPU ONNX Int8 模型
+prism = PromptPrism()  # 預設 calibrated_60_40（門檻連動），自動掛載純 CPU ONNX Int8 模型
 
 # 像函式一樣直接呼叫
 compact = prism("你的混合模態 Prompt...")
