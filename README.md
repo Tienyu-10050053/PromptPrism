@@ -208,7 +208,8 @@ PromptPrism/
 │   ├── tau2_qwen27b_iq4/            # τ²-bench summary CSVs & reports
 │   └── onnx_tagger/                 # ONNX tagger summary CSVs
 ├── docs/
-│   └── data_sources.md              # Dataset & benchmark provenance notes
+│   ├── data_sources.md              # Dataset & benchmark provenance notes
+│   └── ollama_setup.md              # Local GGUF / Ollama & WSL2 serving guide (`qwen27b-iq4`)
 ├── environment.yml                  # Default Anaconda environment (portable)
 ├── environment.workstation.yml      # Exact Windows CUDA 12.1 Anaconda lock snapshot
 ├── pyproject.toml
@@ -308,7 +309,7 @@ python benchmarks/quickstart_demo.py
 ### τ²-bench Unified 5-Group Evaluation
 
 1. Install [sierra-research/tau2-bench](https://github.com/sierra-research/tau2-bench) in the same Anaconda environment.
-2. Start a local Ollama server (default `http://localhost:11434`) with your target model (e.g., `qwen27b-iq4:latest`).
+2. Prepare the custom `qwen27b-iq4:latest` Ollama model (`num_ctx 16384`, `temperature 0`) and start Ollama (default `http://localhost:11434`) — see [`docs/ollama_setup.md`](docs/ollama_setup.md) for GGUF download, `Modelfile`, and Windows/WSL2 setup.
 3. Run the evaluation harness:
 
 ```bash
