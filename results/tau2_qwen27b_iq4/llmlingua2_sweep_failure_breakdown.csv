@@ -1,0 +1,6 @@
+﻿llmlingua_rate,total_tasks,failed_tasks,timeout_abort,tool_schema_or_param_error,max_turns_exhausted,premature_stop_missing_tool,loop_or_repeated_queries,wrong_id_or_policy_violation
+0.90,150,55,0,0,1,26,0,28
+0.75,150,76,1,0,3,35,1,36
+0.50,150,105,2,2,15,52,1,33
+0.33,150,113,4,54,12,34,2,7
+0.20,150,121,2,32,6,66,1,14

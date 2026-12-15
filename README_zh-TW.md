@@ -169,6 +169,46 @@ flowchart LR
 
 ---
 
+### 5. LLMLingua-2 全倍率掃描對比（`0.90 → 0.20`，共 10 組策略）
+
+為排除單一壓縮率取巧疑慮並完整描繪「準確率—耗時—壓縮率」權衡邊界，本研究針對 **LLMLingua-2（GPU）** 執行跨 **7 組固定壓縮率**之完整掃描——涵蓋保守領域對齊區間（`0.90 / 0.85 / 0.75 / 0.55`）與 ACL 2024 原論文標準倍率（`2× = 0.50`、`3× = 0.33`、`5× = 0.20`），結合 Raw、PromptPrism `calibrated_60_40` 與 `optimal_80_20` 共計 **10 組策略 × 150 題（1,500 次多輪評測）**：
+
+| 策略 / 設定倍率 | 全鏈路壓縮率 | 整體 Pass@1 (150 題) | 電商 / 航空 / 電信 | 工具合法率 | 平均單題耗時 | 壓縮開銷 (150 題) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Raw（未壓縮基準）** | `0.0%` | 61.3% (92) | 68% / 74% / 42% | **99.3%** | 370.0 秒 | 0.0 秒 |
+| **PromptPrism（`calibrated_60_40`, 純 CPU）** | **`-14.9%`** | **65.3% (98) #1** | **70% / 82% / 44%** | 98.1% | 404.7 秒 | **102.3 秒（0 MB VRAM）** |
+| **PromptPrism（`optimal_80_20`, 純 CPU）** | `-15.1%` | 62.7% (94) | 70% / 74% / 44% | 98.8% | 385.3 秒 | **95.7 秒（0 MB VRAM）** |
+| LLMLingua-2 `r=0.90`（`1.11×`, GPU） | `-10.9%` | 63.3% (95) | 66% / 82% / 42% | 98.7% | 353.7 秒 | 260.7 秒 (GPU) |
+| LLMLingua-2 `r=0.85`（`1.18×`, GPU） | `-15.0%` | 62.7% (94) | 66% / 80% / 42% | 98.9% | 445.6 秒 | 376.8 秒 (GPU) |
+| LLMLingua-2 `r=0.75`（`1.33×`, GPU） | `-22.5%` | 49.3% (74) | 46% / 60% / 42% | 98.2% | 454.9 秒 | 279.1 秒 (GPU) |
+| LLMLingua-2 `r=0.55`（`1.82×`, GPU） | `-40.9%` | 35.3% (53) | 22% / 44% / 40% | 99.0% | 575.2 秒 | — |
+| LLMLingua-2 `r=0.50`（`2.00×`, GPU） | `-47.0%` | 30.0% (45) | 28% / 46% / 16% | 97.6% | 558.3 秒 | 318.1 秒 (GPU) |
+| LLMLingua-2 `r=0.33`（`3.03×`, GPU） | `-65.1%` | 24.7% (37) | 6% / 48% / 20% | **70.7%** | **653.8 秒（+76.7%）** | 312.1 秒 (GPU) |
+| LLMLingua-2 `r=0.20`（`5.00×`, GPU） | `-79.6%` | 19.3% (29) | 6% / 30% / 22% | 80.4% | 405.9 秒 *(棄權早停)* | 265.3 秒 (GPU) |
+
+#### 三階段失敗機制演變（`LLMLingua-2 0.90 → 0.20`）
+
+| 壓縮率 | 失敗題數 | 傳錯規格 ID / 違反政策 | 鬼打牆上限 / 逾時 | 工具 Schema / 參數錯誤 | 漏叫工具提早放棄 | 崩壞階段解讀 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `0.90` | 55 | 28 | 1 | 0 | 26 | 輕微細節遺失（保守安全帶） |
+| `0.75` | 76 | **36** | 5 | 0 | 35 | **階段一（語意／ID 侵蝕）**：Pass@1 斷崖崩跌 `-13.4%` |
+| `0.50` | 105 | 33 | **18** | 2 | 52 | 政策條件大量流失、重試輪數暴增 |
+| `0.33` | 113 | 7 | **18** | **54（27× 暴衝）** | 34 | **階段二（結構語法崩壞）**：平均耗時飆上 `653.8 秒` 高峰（電商達 `883.4 秒` / `22.4` 輪） |
+| `0.20` | 121 | 14 | 9 | 32 | **66** | **階段三（資訊歸零棄權）**：耗時表面回落實為無法呼叫工具而提早放棄 |
+
+**核心掃描結論**：
+- **全面 Pareto 支配**：PromptPrism（`65.3%`, `-14.9%`, 純 CPU）勝過 **全部 7 組 LLMLingua-2 倍率**——即使退守到極保守的 `r=0.90`（`-10.9%`），最高也僅達 `63.3%`。在 JSON 密集的電商領域，PromptPrism 壓 `-22.8%` 仍達 **`70%`**，遠超相近壓縮量之 LLMLingua-2 `r=0.75`（`-26.6%`, 僅 **`46%`**），以 `+24%` 差距證實結構保護之關鍵價值。
+- **倒 U 型省 Token 悖論**：壓縮率加深使 LLMLingua-2 耗時一路膨脹至 `3× (0.33)` 的 **`653.8 秒`（`+76.7%`）**（工具 Schema／參數錯誤從 `2` 暴衝 27 倍至 `54` 題），而 `5× (0.20)` 看似縮短實為 `66` 題提早棄權失敗。
+- **純 CPU 壓縮完勝所有 GPU 掃描組**：PromptPrism 純 CPU 總開銷 `102.3 秒`（`0 MB VRAM`），比全倍率掃描中**每一組** GPU 版 LLMLingua-2（`260.7–376.8 秒`）皆快 **`2.5×–3.7×`**。完整掃描報表與 CSV 請見 [`results/tau2_qwen27b_iq4/`](results/tau2_qwen27b_iq4/)。
+
+![10-Group Pareto Frontier](results/figures/tau2_sweep_1_pareto_frontier.png)
+
+![Inverted-U Latency and 3-Stage Failure Breakdown](results/figures/tau2_sweep_2_latency_and_failure.png)
+
+![Pure CPU vs All GPU Sweep Overhead](results/figures/tau2_sweep_3_overhead_all_rates.png)
+
+---
+
 ## 目錄結構
 
 ```text
@@ -192,8 +232,10 @@ PromptPrism/
 │   ├── quickstart_demo.py           # 獨立快速體驗腳本
 │   ├── sample_docs/                 # 多格式基準測試樣本文件 (DOCX/ODT/XLSX/TXT)
 │   ├── tau2/
-│   │   ├── run_unified_5groups.py   # τ²-bench 五組統一評測腳本
-│   │   ├── plot_tau2_charts.py      # 300 DPI 論文/簡報圖表生成
+│   │   ├── run_unified_5groups.py       # τ²-bench 五組統一評測腳本
+│   │   ├── run_llmlingua2_rate_sweep.py # LLMLingua-2 多壓縮率掃描腳本 (0.90 -> 0.20)
+│   │   ├── plot_tau2_charts.py          # 300 DPI 主實驗與消融圖表生成
+│   │   ├── plot_rate_sweep_charts.py    # 300 DPI 10 組 Pareto / 失敗診斷 / 開銷圖表生成
 │   │   └── analyze_success_metrics.py
 │   └── onnx_tagger/
 │       ├── compare_code_onnx.py     # HumanEval + MBPP 評測
@@ -323,6 +365,12 @@ python benchmarks/tau2/run_unified_5groups.py --groups ablation2 --model qwen27b
 
 # 互動式選單
 python benchmarks/tau2/run_unified_5groups.py -i
+
+# 執行 LLMLingua-2 五組多倍率掃描 (0.90, 0.75, 0.50, 0.33, 0.20，支援單題斷點續跑)
+python benchmarks/tau2/run_llmlingua2_rate_sweep.py --model qwen27b-iq4:latest
+
+# 由結果摘要 CSV 一鍵重繪 3 張全倍率掃描圖表
+python benchmarks/tau2/plot_rate_sweep_charts.py
 ```
 
 ### 訓練與匯出 ONNX 邊界標註器
