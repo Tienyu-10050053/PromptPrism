@@ -222,6 +222,7 @@ PromptPrism/
 │       └── ollama_client.py         # Ollama 串流客戶端與效能統計
 ├── training/
 │   ├── tagger/
+│   │   ├── data/                    # 四大模態精選雙語訓練池 (*.jsonl, 共 12,294 筆)
 │   │   ├── 1_collect_raw_pools.py   # 四大模態原始特徵池收集
 │   │   ├── 2_build_dataset.py       # BIO 序列標註資料集建構
 │   │   ├── 3_train.py               # BERT-base-chinese Token 分類微調
@@ -247,8 +248,11 @@ PromptPrism/
 │   └── prompt_boundary_tagger/      # 預訓練 ONNX Int8 推論權重（由 Git LFS 追蹤）
 ├── results/
 │   ├── figures/                     # 300 DPI 正式實驗圖表
-│   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要 CSV 與報告
+│   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要 CSV、精細倍率校準 (0.79–0.85)、政策快照與報告
 │   └── onnx_tagger/                 # ONNX 標註器摘要 CSV
+├── scripts/
+│   ├── setup_env.sh                 # 一鍵 Anaconda 環境建置腳本 (Linux / NVIDIA DGX / DGX Spark ARM64 / macOS)
+│   └── setup_env.ps1                # 一鍵 Anaconda 環境建置腳本 (Windows PowerShell)
 ├── docs/
 │   ├── data_sources.md              # 資料集與評測基準來源紀錄
 │   ├── ollama_setup.md              # 本地 GGUF / Ollama 與 WSL2 模型部署指南 (EN)
@@ -264,20 +268,39 @@ PromptPrism/
 
 ## 環境安裝
 
-### 1. 建立 Anaconda 環境（預設方式）
+### 1. 一鍵 Anaconda 環境建置（推薦：支援 Windows / Linux / NVIDIA DGX 與 DGX Spark）
+
+專案內建跨平台 Anaconda 自動建置腳本，會自動偵測作業系統、CPU 架構（`x86_64` / `aarch64`）與 NVIDIA GPU／CUDA 驅動版本（在 **DGX Spark / Blackwell** 自動選用 `cu128`、於 RTX 30/40 工作站選用對應 `cu124`/`cu121`，無 GPU 時降級為 CPU），自動安裝對應版 PyTorch、PromptPrism、選配 `tau2-bench`，並拉取 Git LFS 權重與執行 5 項環境自我驗證：
 
 ```bash
-# 推薦：跨平台通用 Anaconda 環境 (Windows / Linux)
-conda env create -f environment.yml
+# Linux / NVIDIA DGX (A100/H100) / NVIDIA DGX Spark (ARM64 aarch64) / macOS
+bash scripts/setup_env.sh --with-tau2
 conda activate PromptPrism
 
-# 若需在同規格 Windows CUDA 12.1 工作站完全鎖定重現：
-# conda env create -f environment.workstation.yml
-# conda activate PromptPrism
-
-# 以可編輯模式安裝 prompt_prism 套件
-pip install -e .
+# 若只需輕量推論核心（不含訓練與基準評測套件）：
+# bash scripts/setup_env.sh --mode core
 ```
+
+```powershell
+# Windows 10/11（Anaconda PowerShell）
+powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -WithTau2
+conda activate PromptPrism
+```
+
+<details>
+<summary>手動建立 Conda 環境 / Windows RTX 4000 完整鎖定快照</summary>
+
+```bash
+# 跨平台基礎環境
+conda env create -f environment.yml
+conda activate PromptPrism
+pip install -e ".[docs,training,benchmark]"
+
+# 若需在同規格 Windows RTX 4000 (CUDA 12.1) 工作站完全鎖定重現：
+# conda env create -f environment.workstation.yml
+```
+
+</details>
 
 ### 2. 預訓練 ONNX 模型權重（Git LFS）
 

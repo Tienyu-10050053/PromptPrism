@@ -39,8 +39,13 @@ training/tagger/output/
 *.db
 *.sqlite
 *.jsonl
-training/tagger/data/
+training/tagger/data/*
+!training/tagger/data/CODE.jsonl
+!training/tagger/data/DATA.jsonl
+!training/tagger/data/NARRATIVE.jsonl
+!training/tagger/data/SCHEMA.jsonl
 benchmarks/onnx_tagger/data/
+third_party/
 
 # Experiment logs & temporary benchmark outputs
 *.log

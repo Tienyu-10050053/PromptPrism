@@ -1,0 +1,6 @@
+rate,experiment_group,overall_pass_at_1,solved,tool_hit_rate,valid_tool_calls,avg_latency,median_latency,context_reduction,timeouts
+0.85,微軟語意剪枝 (LLMLingua-2),62.7%,94/150,85.4%,98.9%,445.6 秒,335.1 秒,-15.0%,0 次
+0.84,微軟語意剪枝 (LLMLingua-2),59.3%,89/150,83.4%,99.5%,416.9 秒,276.2 秒,-15.5%,1 次
+0.82,微軟語意剪枝 (LLMLingua-2),52.7%,79/150,81.5%,98.8%,412.8 秒,309.6 秒,-16.9%,3 次
+0.80,微軟語意剪枝 (LLMLingua-2),55.3%,83/150,82.9%,98.0%,377.3 秒,302.1 秒,-17.7%,0 次
+0.79,微軟語意剪枝 (LLMLingua-2),55.3%,83/150,82.7%,98.5%,418.8 秒,318.6 秒,-18.4%,3 次

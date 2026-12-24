@@ -1,13 +1,24 @@
+# Portable cross-platform Anaconda base environment for PromptPrism.
+# Supports Linux x86_64, NVIDIA DGX / DGX Spark (linux-aarch64), Windows, and macOS.
+#
+# Recommended one-command setup (auto-detects GPU/CUDA & installs PyTorch + optional tau2-bench):
+#   Linux / NVIDIA DGX / macOS:  bash scripts/setup_env.sh --with-tau2
+#   Windows PowerShell:          powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -WithTau2
+#
+# Manual base creation:
+#   conda env create -f environment.yml
+#   conda activate PromptPrism
+#   pip install -e ".[docs,training,benchmark]"
 name: PromptPrism
 channels:
+  - conda-forge
   - defaults
 dependencies:
-  - python=3.12.13
+  - python=3.12
   - pip
   - git
+  - git-lfs
   - nodejs
-  - pip:
-      - -r requirements.txt
 variables:
   CUDA_DEVICE_ORDER: PCI_BUS_ID
   PYTHONUTF8: '1'

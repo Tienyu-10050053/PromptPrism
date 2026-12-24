@@ -222,6 +222,7 @@ PromptPrism/
 │       └── ollama_client.py         # Ollama streaming client & latency/token stats
 ├── training/
 │   ├── tagger/
+│   │   ├── data/                    # Curated 4-modality bilingual training pools (*.jsonl, 12,294 samples)
 │   │   ├── 1_collect_raw_pools.py   # Raw 4-modality pool collection
 │   │   ├── 2_build_dataset.py       # BIO sequence labeling dataset builder
 │   │   ├── 3_train.py               # BERT-base-chinese token classifier training
@@ -247,8 +248,11 @@ PromptPrism/
 │   └── prompt_boundary_tagger/      # Pretrained ONNX Int8 weights (tracked via Git LFS)
 ├── results/
 │   ├── figures/                     # Publication-grade 300 DPI benchmark figures
-│   ├── tau2_qwen27b_iq4/            # τ²-bench summary CSVs & reports
+│   ├── tau2_qwen27b_iq4/            # τ²-bench summary CSVs, rate calibration (0.79–0.85), policy snapshots & reports
 │   └── onnx_tagger/                 # ONNX tagger summary CSVs
+├── scripts/
+│   ├── setup_env.sh                 # One-command Anaconda setup (Linux / NVIDIA DGX / DGX Spark ARM64 / macOS)
+│   └── setup_env.ps1                # One-command Anaconda setup (Windows PowerShell)
 ├── docs/
 │   ├── data_sources.md              # Dataset & benchmark provenance notes
 │   ├── ollama_setup.md              # Local GGUF / Ollama & WSL2 serving guide (EN)
@@ -264,20 +268,39 @@ PromptPrism/
 
 ## Installation
 
-### 1. Environment Setup (Anaconda Default)
+### 1. One-Command Anaconda Setup (Recommended — Windows / Linux / NVIDIA DGX & DGX Spark)
+
+The setup scripts automatically detect OS, CPU architecture (`x86_64` / `aarch64`), and NVIDIA GPU/CUDA driver version (selecting `cu128` on DGX Spark / Blackwell, `cu124`/`cu121` on RTX 30/40 series, or CPU-only fallback), install matching PyTorch wheels + PromptPrism, pull Git LFS weights, and run a 5-point verification test:
 
 ```bash
-# Recommended: Portable Anaconda environment (Windows / Linux)
-conda env create -f environment.yml
+# Linux / NVIDIA DGX (A100/H100) / NVIDIA DGX Spark (ARM64 aarch64) / macOS
+bash scripts/setup_env.sh --with-tau2
 conda activate PromptPrism
 
-# Exact Windows CUDA 12.1 workstation lock snapshot:
-# conda env create -f environment.workstation.yml
-# conda activate PromptPrism
-
-# Install prompt_prism in editable mode
-pip install -e .
+# Lightweight core inference only (skip training/benchmark extras):
+# bash scripts/setup_env.sh --mode core
 ```
+
+```powershell
+# Windows 10/11 (Anaconda PowerShell)
+powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -WithTau2
+conda activate PromptPrism
+```
+
+<details>
+<summary>Manual Anaconda setup / Windows RTX 4000 lock snapshot</summary>
+
+```bash
+# Portable base Conda env
+conda env create -f environment.yml
+conda activate PromptPrism
+pip install -e ".[docs,training,benchmark]"
+
+# Exact Windows RTX 4000 CUDA 12.1 workstation archive snapshot:
+# conda env create -f environment.workstation.yml
+```
+
+</details>
 
 ### 2. Pretrained ONNX Model Weights (Git LFS)
 
