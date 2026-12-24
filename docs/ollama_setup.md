@@ -1,43 +1,69 @@
-# Local LLM Model Setup (`qwen27b-iq4:latest` via Ollama)
+# Local LLM & End-to-End Reproduction Guide (Unified Linux / WSL2 / NVIDIA DGX)
 
 [English](ollama_setup.md) | [繁體中文](ollama_setup_zh-TW.md)
 
-The τ²-bench experiments in PromptPrism use a custom local Ollama model (`qwen27b-iq4:latest`) built from the Unsloth GGUF quantization of **Qwen3.8-27B** with a 16K context window and deterministic decoding (`temperature 0`). Because `qwen27b-iq4` is a locally created Ollama model rather than a public Ollama Hub tag, follow the steps below to reproduce the exact evaluation setup.
+The τ²-bench experiments in PromptPrism use a custom local Ollama model (`qwen27b-iq4:latest`) built from the Unsloth GGUF quantization of **Qwen3.8-27B** (`num_ctx 16384`, `temperature 0`). Both PromptPrism and Ollama run inside the **same Linux environment**—natively on Linux / NVIDIA DGX (including DGX Spark `aarch64`), or inside **WSL2 Ubuntu** on Windows.
 
 ---
 
-## 1. Windows Native vs. WSL2 — Which Should You Use?
+## 0. Windows Users Only — Install WSL2 *(Skip on Native Linux / DGX)*
 
-- **Windows Native Ollama (Recommended if only using Ollama)**: Lowest overhead, native multi-GPU CUDA support, no cross-subsystem networking required.
-- **WSL2 + Ollama (Optional)**: Useful if you also run Linux-only serving engines such as **vLLM** alongside Ollama, or prefer managing models in Ubuntu while running PromptPrism in Windows Anaconda.
-  - Reference WSL2 installation guide: https://pcion123.github.io/2026/03/21/wsl-install/
+Run in **Windows PowerShell (Administrator)** (reference guide: https://pcion123.github.io/2026/03/21/wsl-install/):
 
----
-
-## 2. Download the GGUF Weights
-
-Download `Qwen3.8-27B-UD-IQ4_XS.gguf` (used in the main τ²-bench benchmark) from Hugging Face (`unsloth/Qwen3.8-27B-GGUF`):
-
-```bash
-mkdir -p ~/runLLM && cd ~/runLLM
-
-# Main benchmark model (IQ4_XS, recommended)
-wget -c https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-IQ4_XS.gguf
-
-# Optional lighter quantizations (for lower-VRAM GPUs)
-# wget -c https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-IQ3_XXS.gguf
-# wget -c https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-IQ2_XXS.gguf
+```powershell
+wsl --install -d Ubuntu-24.04
+# Reboot Windows, then configure your Linux username & password.
+# Verify WSL2 status anytime via: wsl --status
 ```
 
-> On Windows PowerShell without `wget`, you can download the file directly in a browser or via `curl.exe -L -C - -O <URL>`.
+> Install NVIDIA drivers on Windows only; do **not** install Linux NVIDIA drivers inside WSL2.
 
 ---
 
-## 3. Create the `qwen27b-iq4` Ollama Model
+## 1. One-Command Automated Setup (Recommended)
 
-Create a `Modelfile_iq4` in the same directory as the `.gguf` file (`num_ctx 16384` prevents context truncation during multi-turn τ²-bench dialogues; `temperature 0` ensures reproducible tool calling):
+After cloning PromptPrism and running `bash scripts/setup_env.sh --with-tau2`:
 
 ```bash
+cd ~/runLLM/PromptPrism
+
+# Install Ollama, download Qwen3.8-27B-UD-IQ4_XS.gguf into ~/runLLM, create qwen27b-iq4, and verify:
+bash scripts/setup_ollama_model.sh
+
+# On mixed-generation multi-GPU workstations (e.g., RTX 4000 Ada 20GB + 2x RTX 2080 Ti),
+# pin Ollama to GPU 0 with Flash Attention to avoid cross-architecture stalls:
+bash scripts/setup_ollama_model.sh --gpu 0
+```
+
+Options supported by `scripts/setup_ollama_model.sh`:
+- `--model-dir DIR` (default: `~/runLLM`)
+- `--quant iq4|iq3|iq2` (default: `iq4`)
+- `--num-ctx 16384`
+- `--gpu 0` (optional `CUDA_VISIBLE_DEVICES` pin)
+
+---
+
+## 2. Step-by-Step Manual Setup (Reference)
+
+```bash
+# 1. Install Ollama
+curl -fsSL https://ollama.com/install.sh | sh
+
+# 2. (Optional, recommended on mixed-arch multi-GPU workstations) Pin to GPU 0 + Flash Attention
+sudo mkdir -p /etc/systemd/system/ollama.service.d
+sudo tee /etc/systemd/system/ollama.service.d/override.conf << 'EOF'
+[Service]
+Environment="CUDA_DEVICE_ORDER=PCI_BUS_ID"
+Environment="CUDA_VISIBLE_DEVICES=0"
+Environment="OLLAMA_FLASH_ATTENTION=1"
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart ollama
+
+# 3. Download GGUF weights (resumable) & create custom model
+mkdir -p ~/runLLM && cd ~/runLLM
+wget -c https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-IQ4_XS.gguf
+
 cat << 'EOF' > Modelfile_iq4
 FROM ./Qwen3.8-27B-UD-IQ4_XS.gguf
 PARAMETER num_ctx 16384
@@ -45,38 +71,39 @@ PARAMETER temperature 0
 EOF
 
 ollama create qwen27b-iq4 -f Modelfile_iq4
+ollama list
 ```
 
-Verify the model runs and inspect token generation speed:
+Test speed & release VRAM when finished:
 
 ```bash
-ollama run qwen27b-iq4:latest --verbose
-# Unload from VRAM when finished:
+ollama run qwen27b-iq4:latest "Say OK in one word." --verbose
 ollama stop qwen27b-iq4
 ```
 
-*(For optional lighter variants `qwen27b-iq3` / `qwen27b-iq2`, replace the `FROM` filename and adjust `PARAMETER num_ctx` as needed, e.g. `4096` or `16384`.)*
-
 ---
 
-## 4. Serving Ollama from WSL2 to Windows
-
-If Ollama runs inside **WSL2 Ubuntu** while PromptPrism runs in **Windows Anaconda**, bind Ollama to `0.0.0.0` so Windows can connect via `http://localhost:11434`:
+## 3. End-to-End Smoke Verification & GPU Monitoring
 
 ```bash
-# Inside WSL2 Ubuntu:
-OLLAMA_HOST=0.0.0.0 ollama serve
+cd ~/runLLM/PromptPrism
+conda activate PromptPrism
+
+# 1. Verify PromptPrism (Pure CPU ONNX Int8)
+python benchmarks/quickstart_demo.py
+
+# 2. Run a 1-task τ²-bench end-to-end smoke test (PromptPrism <-> tau2-bench <-> Ollama)
+python benchmarks/tau2/run_unified_5groups.py \
+  --groups calibrated_60_40 \
+  --domains retail \
+  --tasks 1 \
+  --model qwen27b-iq4:latest
 ```
 
-Monitor GPU utilization & VRAM inside WSL2:
+Real-time GPU monitoring in a second terminal:
 
 ```bash
 watch -n 1 nvidia-smi
-```
-
-Then on Windows Anaconda, run the benchmark against `http://localhost:11434` (the default `OLLAMA_HOST`):
-
-```powershell
-conda activate PromptPrism
-python benchmarks/tau2/run_unified_5groups.py --groups main3 --model qwen27b-iq4:latest
+# Or interactive graphical monitor:
+nvtop
 ```

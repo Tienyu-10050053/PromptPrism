@@ -251,14 +251,16 @@ PromptPrism/
 │   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要 CSV、精細倍率校準 (0.79–0.85)、政策快照與報告
 │   └── onnx_tagger/                 # ONNX 標註器摘要 CSV
 ├── scripts/
-│   ├── setup_env.sh                 # 一鍵 Anaconda 環境建置腳本 (Linux / NVIDIA DGX / DGX Spark ARM64 / macOS)
-│   └── setup_env.ps1                # 一鍵 Anaconda 環境建置腳本 (Windows PowerShell)
+│   ├── setup_env.sh                 # 一鍵 Conda 環境建置腳本 (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
+│   └── setup_ollama_model.sh        # 一鍵安裝 Ollama、下載 GGUF 與建立 qwen27b-iq4 模型
+├── configs/
+│   └── modelfiles/
+│       └── Modelfile_qwen27b_iq4    # 版控 Ollama Modelfile (num_ctx 16384, temperature 0)
 ├── docs/
 │   ├── data_sources.md              # 資料集與評測基準來源紀錄
-│   ├── ollama_setup.md              # 本地 GGUF / Ollama 與 WSL2 模型部署指南 (EN)
-│   └── ollama_setup_zh-TW.md        # 本地 GGUF / Ollama 與 WSL2 模型部署指南 (繁體中文)
-├── environment.yml                  # 預設 Anaconda 環境檔（跨平台通用）
-├── environment.workstation.yml      # Windows CUDA 12.1 完整鎖定環境快照
+│   ├── ollama_setup.md              # 統一 Linux / WSL2 / DGX 本地模型部署指南 (EN)
+│   └── ollama_setup_zh-TW.md        # 統一 Linux / WSL2 / DGX 本地模型部署指南 (繁體中文)
+├── environment.yml                  # 跨架構通用 Conda 基礎環境檔 (Linux / WSL2 / DGX)
 ├── pyproject.toml
 ├── requirements.txt
 └── LICENSE
@@ -266,14 +268,49 @@ PromptPrism/
 
 ---
 
-## 環境安裝
+## 環境安裝（統一 Linux-First 單一系統架構）
 
-### 1. 一鍵 Anaconda 環境建置（推薦：支援 Windows / Linux / NVIDIA DGX 與 DGX Spark）
+本專案全面統一採 **單一 Linux 復現流程**，無縫適用 **原生 Linux 工作站**、**NVIDIA DGX／DGX Spark（ARM64 `aarch64`）** 與 **Windows（統一透過 WSL2 Ubuntu）**，避免跨系統維護與網路轉發問題。
 
-專案內建跨平台 Anaconda 自動建置腳本，會自動偵測作業系統、CPU 架構（`x86_64` / `aarch64`）與 NVIDIA GPU／CUDA 驅動版本（在 **DGX Spark / Blackwell** 自動選用 `cu128`、於 RTX 30/40 工作站選用對應 `cu124`/`cu121`，無 GPU 時降級為 CPU），自動安裝對應版 PyTorch、PromptPrism、選配 `tau2-bench`，並拉取 Git LFS 權重與執行 5 項環境自我驗證：
+### 步驟 0. 僅 Windows 使用者 — 安裝 WSL2 *（原生 Linux / DGX 直接跳過）*
+
+以系統管理員開啟 **Windows PowerShell** 安裝 WSL2 Ubuntu（參考：[WSL2 安裝指南](https://pcion123.github.io/2026/03/21/wsl-install/)）：
+
+```powershell
+wsl --install -d Ubuntu-24.04
+# 重啟電腦，重開後設定 Linux 帳密（可用 wsl --status 確認狀態）
+```
+
+> 只需在 Windows 端安裝 NVIDIA 驅動，**切勿**於 WSL2 內部另外安裝 Linux NVIDIA 驅動。
+
+### 步驟 1. Linux / WSL2 / DGX 基礎套件與 Miniforge3（輕量化 Conda + Mamba）
+
+進入 Linux / WSL2 / DGX 終端機：
 
 ```bash
-# Linux / NVIDIA DGX (A100/H100) / NVIDIA DGX Spark (ARM64 aarch64) / macOS
+# 1. 確認 GPU 直通並安裝基礎開發與監控工具
+nvidia-smi
+sudo apt update && sudo apt install -y git git-lfs curl wget zstd build-essential tmux htop nvtop
+git lfs install
+
+# 2. 安裝 Miniforge3（同時支援 x86_64 與 DGX Spark aarch64）
+mkdir -p ~/runLLM && cd ~/runLLM
+curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-$(uname -m).sh"
+bash "Miniforge3-Linux-$(uname -m).sh" -b -p "$HOME/miniforge3"
+rm -f "Miniforge3-Linux-$(uname -m).sh"
+"$HOME/miniforge3/bin/conda" init bash
+source ~/.bashrc
+conda --version
+```
+
+### 步驟 2. 一鍵建置 PromptPrism + `tau2-bench` 環境
+
+`scripts/setup_env.sh` 會自動偵測 CPU 架構（`x86_64` / `aarch64`）與 NVIDIA CUDA 驅動版本（於 DGX Spark／Blackwell／CUDA 13+ 自動安裝 `cu128`、於 RTX 30/40 選用對應版本，無 GPU 則降級 CPU），安裝對應 PyTorch、PromptPrism、選配 `tau2-bench`，並自動拉取 Git LFS 權重（`model_int8.onnx`）與執行 5 項自我驗證：
+
+```bash
+cd ~/runLLM
+git clone https://github.com/Tienyu-10050053/PromptPrism.git
+cd PromptPrism
 bash scripts/setup_env.sh --with-tau2
 conda activate PromptPrism
 
@@ -281,26 +318,17 @@ conda activate PromptPrism
 # bash scripts/setup_env.sh --mode core
 ```
 
-```powershell
-# Windows 10/11（Anaconda PowerShell）
-powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -WithTau2
-conda activate PromptPrism
-```
-
-<details>
-<summary>手動建立 Conda 環境 / Windows RTX 4000 完整鎖定快照</summary>
+### 步驟 3. 一鍵安裝 Ollama 與建立評測模型（執行 τ²-bench 時使用）
 
 ```bash
-# 跨平台基礎環境
-conda env create -f environment.yml
-conda activate PromptPrism
-pip install -e ".[docs,training,benchmark]"
+# 預設使用所有可見 GPU：
+bash scripts/setup_ollama_model.sh
 
-# 若需在同規格 Windows RTX 4000 (CUDA 12.1) 工作站完全鎖定重現：
-# conda env create -f environment.workstation.yml
+# 若為跨代多卡工作站（例如 RTX 4000 Ada + 2× RTX 2080 Ti），建議鎖定單卡 GPU 0：
+bash scripts/setup_ollama_model.sh --gpu 0
 ```
 
-</details>
+手動逐行指令、量化版本（`iq4`/`iq3`/`iq2`）與 GPU 監控方式（`watch -n 1 nvidia-smi` / `nvtop`）請見 [`docs/ollama_setup_zh-TW.md`](docs/ollama_setup_zh-TW.md)。
 
 ### 2. 預訓練 ONNX 模型權重（Git LFS）
 

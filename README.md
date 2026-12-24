@@ -251,14 +251,16 @@ PromptPrism/
 │   ├── tau2_qwen27b_iq4/            # τ²-bench summary CSVs, rate calibration (0.79–0.85), policy snapshots & reports
 │   └── onnx_tagger/                 # ONNX tagger summary CSVs
 ├── scripts/
-│   ├── setup_env.sh                 # One-command Anaconda setup (Linux / NVIDIA DGX / DGX Spark ARM64 / macOS)
-│   └── setup_env.ps1                # One-command Anaconda setup (Windows PowerShell)
+│   ├── setup_env.sh                 # One-command Conda setup (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
+│   └── setup_ollama_model.sh        # One-command Ollama + GGUF download + qwen27b-iq4 model builder
+├── configs/
+│   └── modelfiles/
+│       └── Modelfile_qwen27b_iq4    # Version-controlled Ollama Modelfile (num_ctx 16384, temp 0)
 ├── docs/
 │   ├── data_sources.md              # Dataset & benchmark provenance notes
-│   ├── ollama_setup.md              # Local GGUF / Ollama & WSL2 serving guide (EN)
-│   └── ollama_setup_zh-TW.md        # Local GGUF / Ollama & WSL2 serving guide (zh-TW)
-├── environment.yml                  # Default Anaconda environment (portable)
-├── environment.workstation.yml      # Exact Windows CUDA 12.1 Anaconda lock snapshot
+│   ├── ollama_setup.md              # Unified Linux / WSL2 / DGX LLM deployment guide (EN)
+│   └── ollama_setup_zh-TW.md        # Unified Linux / WSL2 / DGX LLM deployment guide (zh-TW)
+├── environment.yml                  # Portable Conda base environment (Linux / WSL2 / DGX)
 ├── pyproject.toml
 ├── requirements.txt
 └── LICENSE
@@ -266,14 +268,49 @@ PromptPrism/
 
 ---
 
-## Installation
+## Installation (Unified Linux-First Workflow)
 
-### 1. One-Command Anaconda Setup (Recommended — Windows / Linux / NVIDIA DGX & DGX Spark)
+PromptPrism uses a **single unified Linux workflow** across **Native Linux workstations**, **NVIDIA DGX / DGX Spark (`aarch64`)**, and **Windows (via WSL2 Ubuntu)**—eliminating dual-OS maintenance and cross-subsystem networking overhead.
 
-The setup scripts automatically detect OS, CPU architecture (`x86_64` / `aarch64`), and NVIDIA GPU/CUDA driver version (selecting `cu128` on DGX Spark / Blackwell, `cu124`/`cu121` on RTX 30/40 series, or CPU-only fallback), install matching PyTorch wheels + PromptPrism, pull Git LFS weights, and run a 5-point verification test:
+### Step 0. Windows Users Only — Install WSL2 *(Skip if already on Linux / DGX)*
+
+Open **Windows PowerShell (Run as Administrator)** and install WSL2 Ubuntu (reference guide: [WSL2 Install Notes](https://pcion123.github.io/2026/03/21/wsl-install/)):
+
+```powershell
+wsl --install -d Ubuntu-24.04
+# Reboot Windows, then set your Linux username & password (verify with: wsl --status)
+```
+
+> Install your NVIDIA driver on Windows only; do **not** install Linux NVIDIA drivers inside WSL2.
+
+### Step 1. Linux / WSL2 / DGX Base Tools & Miniforge3 (Conda + Mamba)
+
+Inside your Linux / WSL2 / DGX terminal:
 
 ```bash
-# Linux / NVIDIA DGX (A100/H100) / NVIDIA DGX Spark (ARM64 aarch64) / macOS
+# 1. Verify GPU visibility & install base tools + GPU monitors
+nvidia-smi
+sudo apt update && sudo apt install -y git git-lfs curl wget zstd build-essential tmux htop nvtop
+git lfs install
+
+# 2. Install Miniforge3 (lightweight Conda + Mamba, supports x86_64 & DGX Spark aarch64)
+mkdir -p ~/runLLM && cd ~/runLLM
+curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-$(uname -m).sh"
+bash "Miniforge3-Linux-$(uname -m).sh" -b -p "$HOME/miniforge3"
+rm -f "Miniforge3-Linux-$(uname -m).sh"
+"$HOME/miniforge3/bin/conda" init bash
+source ~/.bashrc
+conda --version
+```
+
+### Step 2. One-Command PromptPrism + `tau2-bench` Environment Setup
+
+`scripts/setup_env.sh` auto-detects CPU arch (`x86_64` / `aarch64`) and NVIDIA CUDA driver version (selecting `cu128` on DGX Spark / Blackwell / CUDA 13+, `cu124`/`cu121` on RTX 30/40, or CPU fallback), installs matching PyTorch wheels + PromptPrism + optional `tau2-bench`, pulls Git LFS weights (`model_int8.onnx`), and runs a 5-point self-verification test:
+
+```bash
+cd ~/runLLM
+git clone https://github.com/Tienyu-10050053/PromptPrism.git
+cd PromptPrism
 bash scripts/setup_env.sh --with-tau2
 conda activate PromptPrism
 
@@ -281,26 +318,17 @@ conda activate PromptPrism
 # bash scripts/setup_env.sh --mode core
 ```
 
-```powershell
-# Windows 10/11 (Anaconda PowerShell)
-powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -WithTau2
-conda activate PromptPrism
-```
-
-<details>
-<summary>Manual Anaconda setup / Windows RTX 4000 lock snapshot</summary>
+### Step 3. One-Command Ollama & Evaluation Model Setup (for τ²-bench)
 
 ```bash
-# Portable base Conda env
-conda env create -f environment.yml
-conda activate PromptPrism
-pip install -e ".[docs,training,benchmark]"
+# Default (all visible GPUs):
+bash scripts/setup_ollama_model.sh
 
-# Exact Windows RTX 4000 CUDA 12.1 workstation archive snapshot:
-# conda env create -f environment.workstation.yml
+# Mixed-generation multi-GPU workstations (e.g., RTX 4000 Ada + 2x RTX 2080 Ti), pin to GPU 0:
+bash scripts/setup_ollama_model.sh --gpu 0
 ```
 
-</details>
+See [`docs/ollama_setup.md`](docs/ollama_setup.md) for manual commands, quantization variants (`iq4`/`iq3`/`iq2`), and GPU monitoring (`watch -n 1 nvidia-smi` / `nvtop`).
 
 ### 2. Pretrained ONNX Model Weights (Git LFS)
 

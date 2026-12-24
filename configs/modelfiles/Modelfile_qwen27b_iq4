@@ -1,0 +1,5 @@
+# Exact Ollama Modelfile for PromptPrism τ²-bench evaluation (qwen27b-iq4:latest)
+# Base GGUF: https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-IQ4_XS.gguf
+FROM ./Qwen3.8-27B-UD-IQ4_XS.gguf
+PARAMETER num_ctx 16384
+PARAMETER temperature 0
