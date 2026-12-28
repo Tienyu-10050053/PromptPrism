@@ -1,0 +1,8 @@
+section,group_or_domain,n_tasks,policy_char_cut_pct,policy_cl100k_cut_pct,policy_o200k_cut_pct,dynamic_char_cut_pct,dynamic_cl100k_cut_pct,dynamic_o200k_cut_pct,full_chain_char_cut_pct,full_chain_cl100k_cut_pct,full_chain_o200k_cut_pct,avg_sys_tool_cl100k_tokens,avg_cum_prompt_cl100k_tokens
+part_a_paired_150,retail,50,11.14,13.28,13.41,30.74,37.37,36.31,22.84,29.81,29.11,3133.6,
+part_a_paired_150,airline,50,12.9,17.32,17.34,18.16,24.47,23.73,15.1,21.16,20.78,2763.4,
+part_a_paired_150,telecom,50,8.65,11.8,12.13,0.08,1.46,1.45,7.95,10.63,10.89,5253.8,
+part_a_paired_150,overall,150,9.95,13.14,13.38,23.16,28.77,27.88,14.14,19.48,19.29,3716.9,
+part_b_shared_intersection,Raw (Uncompressed),71,,,,,,,,-0.0,,4272.5,45646.1
+part_b_shared_intersection,"LLMLingua-2 (r=0.85, GPU)",71,,,,,,,,15.1,,3627.2,42521.2
+part_b_shared_intersection,"PromptPrism (cal_60_40, CPU)",71,,,,,,,,19.08,,3457.2,41323.4

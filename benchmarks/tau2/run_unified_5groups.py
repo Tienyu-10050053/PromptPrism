@@ -82,6 +82,7 @@ from prompt_prism.llmlingua_baseline import (
     compress_text_llmlingua2,
     release_llmlingua2_compressor,
 )
+from prompt_prism.token_counter import count_tokens
 
 COMPRESSOR_VERSION = getattr(ac_module, "COMPRESSOR_VERSION", "v3.0_clean_universal_core")
 COMPRESSOR_CHANGELOG = getattr(ac_module, "COMPRESSOR_CHANGELOG", [])
@@ -1151,6 +1152,15 @@ def run_domain_evaluation(
 
         raw_context_chars = len(raw_wiki)
         comp_context_chars = len(compressed_wiki)
+        raw_wiki_tokens, _ = count_tokens(raw_wiki, tokenizer="cl100k_base")
+        comp_wiki_tokens, _ = count_tokens(compressed_wiki, tokenizer="cl100k_base")
+        raw_context_tokens = raw_wiki_tokens
+        comp_context_tokens = comp_wiki_tokens
+        wiki_token_saved_ratio = (
+            ((1.0 - comp_wiki_tokens / raw_wiki_tokens) * 100.0)
+            if (mode != "raw" and raw_wiki_tokens > 0)
+            else 0.0
+        )
         tool_obs_audit_log = []
 
         while not done and turn_count < MAX_TURNS:
@@ -1248,6 +1258,10 @@ def run_domain_evaluation(
                     comp_overhead_sec += obs_comp_sec
                     raw_context_chars += len(raw_obs_str)
                     comp_context_chars += len(final_obs)
+                    raw_obs_tok, _ = count_tokens(raw_obs_str, tokenizer="cl100k_base")
+                    comp_obs_tok, _ = count_tokens(final_obs, tokenizer="cl100k_base")
+                    raw_context_tokens += raw_obs_tok
+                    comp_context_tokens += comp_obs_tok
 
                     tool_obs_audit_log.append(
                         {
@@ -1256,6 +1270,8 @@ def run_domain_evaluation(
                             "args": fn_args,
                             "raw_obs_len": len(raw_obs_str),
                             "comp_obs_len": len(final_obs),
+                            "raw_obs_tokens": raw_obs_tok,
+                            "comp_obs_tokens": comp_obs_tok,
                             "raw_obs_preview": raw_obs_str[:300],
                             "comp_obs_preview": final_obs[:300],
                         }
@@ -1304,6 +1320,11 @@ def run_domain_evaluation(
             if (mode != "raw" and raw_context_chars > 0)
             else 0.0
         )
+        task_token_comp_ratio = (
+            ((1.0 - comp_context_tokens / raw_context_tokens) * 100.0)
+            if (mode != "raw" and raw_context_tokens > 0)
+            else 0.0
+        )
         diag_reason = diagnose_failure_reason(
             is_success, timed_out, turn_count, called_tools, valid_rate, missing_gt_tools
         )
@@ -1333,6 +1354,10 @@ def run_domain_evaluation(
             "context_compressed_ratio": round(task_comp_ratio, 2),
             "raw_context_chars": raw_context_chars,
             "comp_context_chars": comp_context_chars,
+            "wiki_token_reduction_ratio": round(wiki_token_saved_ratio, 2),
+            "context_token_reduction_ratio": round(task_token_comp_ratio, 2),
+            "raw_context_tokens": raw_context_tokens,
+            "comp_context_tokens": comp_context_tokens,
             "gt_tools": " -> ".join(extract_gt_tools(task_obj)),
             "called_tools": " -> ".join(called_tools),
             "missing_tools": ", ".join(missing_gt_tools),

@@ -120,6 +120,16 @@ else:
             release_llmlingua2_compressor,
         )
 
+try:
+    from prompt_prism.token_counter import count_tokens
+except ImportError:
+    def count_tokens(text: str, tokenizer: str = "cl100k_base"):
+        try:
+            import tiktoken
+            return len(tiktoken.get_encoding(tokenizer).encode(text, disallowed_special=())), f"tiktoken:{tokenizer}"
+        except Exception:
+            return len(text), "char_fallback"
+
 
 def resolve_default_device() -> str:
     """工作站雙卡優先使用 cuda:1 (RTX 2080 Ti) 避開 Ollama 主卡；單卡用 cuda:0；無 GPU 用 cpu"""
@@ -1089,6 +1099,15 @@ def run_domain_evaluation(
 
         raw_context_chars = len(raw_wiki)
         comp_context_chars = len(compressed_wiki)
+        raw_wiki_tokens, _ = count_tokens(raw_wiki, tokenizer="cl100k_base")
+        comp_wiki_tokens, _ = count_tokens(compressed_wiki, tokenizer="cl100k_base")
+        raw_context_tokens = raw_wiki_tokens
+        comp_context_tokens = comp_wiki_tokens
+        wiki_token_saved_ratio = (
+            ((1.0 - comp_wiki_tokens / raw_wiki_tokens) * 100.0)
+            if raw_wiki_tokens > 0
+            else 0.0
+        )
         tool_obs_audit_log = []
 
         while not done and turn_count < MAX_TURNS:
@@ -1186,6 +1205,10 @@ def run_domain_evaluation(
                     comp_overhead_sec += obs_comp_sec
                     raw_context_chars += len(raw_obs_str)
                     comp_context_chars += len(final_obs)
+                    raw_obs_tok, _ = count_tokens(raw_obs_str, tokenizer="cl100k_base")
+                    comp_obs_tok, _ = count_tokens(final_obs, tokenizer="cl100k_base")
+                    raw_context_tokens += raw_obs_tok
+                    comp_context_tokens += comp_obs_tok
 
                     tool_obs_audit_log.append(
                         {
@@ -1194,6 +1217,8 @@ def run_domain_evaluation(
                             "args": fn_args,
                             "raw_obs_len": len(raw_obs_str),
                             "comp_obs_len": len(final_obs),
+                            "raw_obs_tokens": raw_obs_tok,
+                            "comp_obs_tokens": comp_obs_tok,
                             "raw_obs_preview": raw_obs_str[:300],
                             "comp_obs_preview": final_obs[:300],
                         }
@@ -1242,6 +1267,11 @@ def run_domain_evaluation(
             if raw_context_chars > 0
             else 0.0
         )
+        task_token_comp_ratio = (
+            ((1.0 - comp_context_tokens / raw_context_tokens) * 100.0)
+            if raw_context_tokens > 0
+            else 0.0
+        )
         diag_reason = diagnose_failure_reason(
             is_success, timed_out, turn_count, called_tools, valid_rate, missing_gt_tools
         )
@@ -1273,6 +1303,10 @@ def run_domain_evaluation(
             "context_compressed_ratio": round(task_comp_ratio, 2),
             "raw_context_chars": raw_context_chars,
             "comp_context_chars": comp_context_chars,
+            "wiki_token_reduction_ratio": round(wiki_token_saved_ratio, 2),
+            "context_token_reduction_ratio": round(task_token_comp_ratio, 2),
+            "raw_context_tokens": raw_context_tokens,
+            "comp_context_tokens": comp_context_tokens,
             "gt_tools": " -> ".join(extract_gt_tools(task_obj)),
             "called_tools": " -> ".join(called_tools),
             "missing_tools": ", ".join(missing_gt_tools),
