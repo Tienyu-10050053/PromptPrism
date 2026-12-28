@@ -1263,15 +1263,12 @@ def run_domain_evaluation(
             task_obj, called_tools, valid_tool_calls
         )
         task_comp_ratio = (
-            ((1.0 - comp_context_chars / raw_context_chars) * 100.0)
-            if raw_context_chars > 0
-            else 0.0
-        )
-        task_token_comp_ratio = (
             ((1.0 - comp_context_tokens / raw_context_tokens) * 100.0)
             if raw_context_tokens > 0
             else 0.0
         )
+        task_token_comp_ratio = task_comp_ratio
+        wiki_saved_ratio = wiki_token_saved_ratio
         diag_reason = diagnose_failure_reason(
             is_success, timed_out, turn_count, called_tools, valid_rate, missing_gt_tools
         )

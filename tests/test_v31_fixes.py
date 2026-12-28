@@ -132,11 +132,13 @@ def test_fix3_real_token_metrics_in_core_and_api():
     assert raw_stats["compressed_tokens"] > 0
     assert raw_stats["compressed_tokens"] < raw_stats["origin_tokens"]
     assert raw_stats["token_reduction_rate"] > 10.0
+    assert raw_stats["reduction_rate"] == raw_stats["token_reduction_rate"]
 
     res = prompt_prism.compress(sample, return_stats=True)
     assert res.origin_tokens == raw_stats["origin_tokens"]
     assert res.compressed_tokens == raw_stats["compressed_tokens"]
     assert res.saved_tokens == res.origin_tokens - res.compressed_tokens
+    assert res.reduction_pct == res.token_reduction_pct
     assert "tokens" in res.summary()
 
     # Cross-check standalone helper

@@ -1,0 +1,12 @@
+group,global_token_cut,retail_token_cut,airline_token_cut,telecom_token_cut,exact_match_pct
+Raw,0.0,0.0,0.0,0.0,100.0
+PromptPrism_cal6040,20.5,29.7,20.6,11.1,95.2
+PromptPrism_opt8020,20.6,29.7,20.9,11.2,95.9
+Ablation_uncal6040,50.5,52.4,50.7,48.4,91.4
+LLMLingua2_r090,11.4,13.8,11.8,8.6,96.0
+LLMLingua2_r085,16.1,17.4,16.5,14.3,94.7
+LLMLingua2_r075,24.6,24.8,25.3,23.6,94.3
+LLMLingua2_r055,42.4,42.1,43.1,41.9,92.6
+LLMLingua2_r050,48.1,47.7,48.8,47.9,93.7
+LLMLingua2_r033,65.7,65.9,66.0,65.1,94.8
+LLMLingua2_r020,79.7,80.5,80.0,78.6,96.6

@@ -42,12 +42,12 @@ class PrismResult:
 
     @property
     def compression_ratio(self) -> float:
-        """Fraction of characters removed (e.g., 0.151 for -15.1%)."""
+        """Fraction of real LLM tokens removed (e.g., 0.195 for -19.5%)."""
         return self.reduction_pct / 100.0
 
     @property
     def token_compression_ratio(self) -> float:
-        """Fraction of real LLM tokens removed (e.g., 0.225 for -22.5%)."""
+        """Alias of ``compression_ratio`` (real LLM token reduction fraction)."""
         return self.token_reduction_pct / 100.0
 
     def __str__(self) -> str:
@@ -55,17 +55,11 @@ class PrismResult:
 
     def summary(self) -> str:
         b = self.blocks
-        tok_part = (
-            f"{self.origin_tokens} -> {self.compressed_tokens} tokens "
-            f"(-{self.token_reduction_pct:.1f}% | {self.tokenizer_name}), "
-            if self.origin_tokens > 0
-            else ""
-        )
         return (
             f"[PromptPrism | {self.profile} | {self.tagger_mode}] "
-            f"{tok_part}"
-            f"{self.origin_chars} -> {self.compressed_chars} chars "
-            f"(-{self.reduction_pct:.1f}%) in {self.elapsed_ms:.1f} ms | "
+            f"{self.origin_tokens} -> {self.compressed_tokens} tokens "
+            f"(-{self.reduction_pct:.1f}% | {self.tokenizer_name}) "
+            f"in {self.elapsed_ms:.1f} ms | "
             f"blocks: CODE={b.get('codes', 0)}, SCHEMA={b.get('schemas', 0)}, "
             f"DATA={b.get('data_instances', 0)}, NARRATIVE={b.get('narratives', 0)}"
         )
@@ -183,7 +177,7 @@ class PromptPrism:
             text=raw["compressed_prompt"],
             origin_chars=int(raw["origin_chars"]),
             compressed_chars=int(raw["compressed_chars"]),
-            reduction_pct=float(raw["reduction_rate"]),
+            reduction_pct=float(raw["token_reduction_rate"]),
             elapsed_ms=float(raw["compression_time_sec"]) * 1000.0,
             tagger_mode=str(raw["tagger_mode"]),
             profile=str(raw["profile_name"]),

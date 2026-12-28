@@ -34,7 +34,7 @@ COMPRESSOR_CHANGELOG: List[str] = [
     "3. [Universal-AST-POS] 守恆文件行首縮排階層、保護內嵌代碼與 snake_case 識別碼，並以四級詞性先驗結合結構邊界顯著度 (S_neural = 1 - P(O)) 進行剪枝",
     "4. [v3.1-Neural-Fallback] 接通 ONNX SCHEMA / DATA 非標準結構 Fallback 修復（支援單引號 Python dict/list、容錯 JSON 與寬鬆表格復原；無法解析者無損原樣保護）",
     "5. [v3.1-Exact-Salience-Alignment] 修正預清理刪空白／空行導致逐字 char_salience 退化為單一平均值之問題，確保全鏈路字元級顯著度 100% 精準對齊",
-    "6. [v3.1-Token-Metrics] 新增真實 Tokenizer (tiktoken / HuggingFace) Token 計數與節省率統計，同步輸出 Token 與字元雙指標",
+    "6. [v3.1-Token-Metrics] 全局壓縮率全面改採真實 Tokenizer (tiktoken / HuggingFace) Token 數計算，淘汰不具計費意義的 len() 字元壓縮率",
 ]
 
 # =====================================================================
@@ -1810,22 +1810,21 @@ def compress_prompt_adaptive(
     duration_sec = time.perf_counter() - start_time
     origin_chars = len(text)
     comp_chars = len(compressed_prompt)
-    saved_chars = origin_chars - comp_chars
-    reduction_rate = (saved_chars / origin_chars * 100) if origin_chars > 0 else 0.0
     tok_stats = compute_token_stats(text, compressed_prompt, tokenizer=tokenizer)
+    token_reduction_rate = tok_stats["token_reduction_rate"]
 
     return {
         "compressed_prompt": compressed_prompt,
         "compression_time_sec": duration_sec,
-        "origin_chars": origin_chars,
-        "compressed_chars": comp_chars,
-        "narrative_saved_chars": narrative_saved_chars,
-        "reduction_rate": reduction_rate,
         "origin_tokens": tok_stats["origin_tokens"],
         "compressed_tokens": tok_stats["compressed_tokens"],
         "saved_tokens": tok_stats["saved_tokens"],
-        "token_reduction_rate": tok_stats["token_reduction_rate"],
+        "reduction_rate": token_reduction_rate,
+        "token_reduction_rate": token_reduction_rate,
         "tokenizer_name": tok_stats["tokenizer_name"],
+        "origin_chars": origin_chars,
+        "compressed_chars": comp_chars,
+        "narrative_saved_chars": narrative_saved_chars,
         "pos_weights": active_weights,
         "profile_name": ACTIVE_PROFILE,
         "compressor_version": COMPRESSOR_VERSION,
@@ -1873,14 +1872,9 @@ def print_adaptive_compression_stats(stats: Dict[str, Any]) -> None:
             f"Data無損保護={fb.get('data_protected_raw', 0)}"
         )
     print(f"前置演算法耗時   : {stats.get('compression_time_sec', 0.0) * 1000:.2f} ms")
-    if "origin_tokens" in stats:
-        print(
-            f"真實 Token 變化  : {stats.get('origin_tokens', 0)} -> {stats.get('compressed_tokens', 0)} tokens "
-            f"(節省 {stats.get('token_reduction_rate', 0.0):.2f}% | {stats.get('tokenizer_name', 'tiktoken')})"
-        )
-    print(f"原始字元長度     : {stats.get('origin_chars', 0)} 字元")
     print(
-        f"壓縮後字元長度   : {stats.get('compressed_chars', 0)} 字元 (步驟 6 散文精簡貢獻: -{stats.get('narrative_saved_chars', 0)} 字元)"
+        f"真實 Token 變化  : {stats.get('origin_tokens', 0)} -> {stats.get('compressed_tokens', 0)} tokens "
+        f"({stats.get('tokenizer_name', 'tiktoken:cl100k_base')})"
     )
-    print(f"字元長度節省率   : 節省 {stats.get('reduction_rate', 0.0):.2f}%")
+    print(f"真實 Token 節省率: 節省 {stats.get('reduction_rate', 0.0):.2f}%")
     print("=" * 80)

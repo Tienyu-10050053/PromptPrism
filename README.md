@@ -21,7 +21,7 @@ While general-purpose token-pruning compressors such as **LLMLingua-2** are mode
 | :--- | :--- |
 | **1. Structure-Blind Syntax Corruption** | Treats JSON schemas, API outputs, code, and policies as flat text—breaking JSON brackets/quotes, dropping required schema keys, or corrupting identifiers. |
 | **2. Fixed Compression Ratio & Manual Tuning Cost** | Requires manually tuning a fixed `rate` per domain. Aggressive defaults (e.g., `rate=0.55`) collapse agent accuracy (`35.3%` Pass@1), whereas finding a safe rate per task requires costly trial-and-error. |
-| **3. Token-Saving Paradox (Latency Inflation)** | Corrupted syntax and missing conditions force the agent into extra reasoning and retry turns, making end-to-end task completion **slower** than uncompressed prompts—even at matched `-15%` compression (`445.6 s` vs. `370.0 s` raw). |
+| **3. Token-Saving Paradox (Latency Inflation)** | Corrupted syntax and missing conditions force the agent into extra reasoning and retry turns, making end-to-end task completion **slower** than uncompressed prompts—even at mild `-16.1%` token compression (`445.6 s` vs. `370.0 s` raw). |
 | **4. High CPU Latency & GPU VRAM Contention** | Compressing 1,513 → 755 tokens takes `5.153 s` on CPU vs. `0.312 s` on GPU. Running on GPU competes for VRAM with local LLMs; running on CPU incurs prohibitive overhead (`1,705.3 s` across 150 tasks). |
 | **5. Special-Symbol Tokenization Artifacts** | Flat subword/punctuation pruning introduces formatting defects around brackets, colons, delimiters, and indentation. |
 
@@ -61,7 +61,7 @@ flowchart LR
 
 ## Experimental Results
 
-> **Evaluation Environment**: Local Ollama `qwen27b-iq4:latest` on RTX 4000 (20 GB) + RTX 2080 Ti (12 GB), 96 GB RAM. PromptPrism runs **100% on CPU (0 MB VRAM)**; equal-ratio LLMLingua-2 (`rate=0.85`) runs on GPU.
+> **Evaluation Environment & Unified Metric**: Local Ollama `qwen27b-iq4:latest` on RTX 4000 (20 GB) + RTX 2080 Ti (12 GB), 96 GB RAM. PromptPrism runs **100% on CPU (0 MB VRAM)**; LLMLingua-2 runs on GPU. **All compression ratios across the entire repository are reported strictly in real LLM BPE tokens (`tiktoken:cl100k_base`)**, rather than raw character counts.
 
 ### 1. ONNX Int8 Boundary Tagger: Training Corpus & Isolated 4-Modality Benchmarks (3,700 Samples)
 
@@ -95,27 +95,27 @@ Evaluated on **3,700 strictly isolated real-world benchmark samples** (zero sour
 
 ---
 
-### 2. Multi-Turn Agent Evaluation on τ²-bench (Fair Equal-Ratio Comparison, 150 Tasks)
+### 2. Multi-Turn Agent Evaluation on τ²-bench (150 Tasks, Real Token Metric)
 
-To ensure a **strictly fair comparison**, our primary evaluation aligns LLMLingua-2's compression budget (`rate=0.85`, global `-15.0%`, running on GPU) with **PromptPrism's default zero-tuning configuration** (`calibrated_60_40`, global `-14.9%`, running on pure CPU) across all 150 τ²-bench tasks (50 Retail / 50 Airline / 50 Telecom, scored strictly by final database state):
+Our primary evaluation compares **PromptPrism's default zero-tuning configuration** (`calibrated_60_40`, pure CPU, **`-20.5%`** real tokens) against **Raw** and **LLMLingua-2's tuned conservative baseline** (`rate=0.85`, GPU, **`-16.1%`** real tokens) across all 150 τ²-bench tasks (50 Retail / 50 Airline / 50 Telecom, scored strictly by final database state):
 
-| Strategy (Matched ~-15% Budget) | Overall Pass@1 | Retail / Airline / Telecom | Tool Hit Rate | Valid Tool Calls | Context Reduction | Avg Latency / Task | Compressor Overhead (150 tasks) |
+| Strategy | Overall Pass@1 | Retail / Airline / Telecom | Tool Hit Rate | Valid Tool Calls | Real Token Reduction (`cl100k`) | Avg Latency / Task | Compressor Overhead (150 tasks) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Raw (Uncompressed)** | 61.3% (92/150) | 68% / 74% / 42% | 82.9% | **99.3%** | 0.0% | 370.0 s | 0.0 s |
-| **LLMLingua-2 (`rate=0.85`, GPU)** | 62.7% (94/150) | 66% / 80% / 42% | **85.4%** | 98.9% | -15.0% | 445.6 s (+20.4%) | 376.8 s (GPU) |
-| **PromptPrism (`calibrated_60_40`, Pure CPU)** | **65.3% (98/150)** | **70% / 82% / 44%** | 83.3% | 98.1% | **-14.9%** | **404.7 s (-9.2% vs LLMLingua-2)** | **102.3 s (0 MB VRAM)** |
+| **Raw (Uncompressed)** | 61.3% (92/150) | 68% / 74% / 42% | 82.9% | **99.3%** | `0.0%` | 370.0 s | 0.0 s |
+| **LLMLingua-2 (`rate=0.85`, GPU)** | 62.7% (94/150) | 66% / 80% / 42% | **85.4%** | 98.9% | `-16.1%` | 445.6 s (+20.4%) | 376.8 s (GPU) |
+| **PromptPrism (`calibrated_60_40`, Pure CPU)** | **65.3% (98/150)** | **70% / 82% / 44%** | 83.3% | 98.1% | **`-20.5%`** | **404.7 s (-9.2% vs LLMLingua-2)** | **102.3 s (0 MB VRAM)** |
 
 #### Common-Success Intersection Analysis (71 Shared Tasks)
 
-To eliminate bias from early task failures or trivial tool loops, we further isolate the **71 tasks solved successfully by all three methods** (`Raw ∩ LLMLingua-2 r=0.85 ∩ PromptPrism calibrated_60_40`: 19 Retail, 32 Airline, 20 Telecom):
+To eliminate bias from early task failures or trivial tool loops, we further isolate the **71 tasks solved successfully by all three methods** (`Raw ∩ LLMLingua-2 r=0.85 ∩ PromptPrism calibrated_60_40`: 19 Retail, 32 Airline, 20 Telecom), measuring real `cl100k_base` tokens directly on the saved LLM `messages`:
 
-| Strategy (71 Shared Tasks) | Retail Latency | Airline Latency | Telecom Latency | Overall Avg Latency | Shared Context Reduction | Win Rate vs. LLMLingua-2 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Raw (Uncompressed)** | 259.8 s | 350.7 s | 288.3 s | 308.8 s | 0.0% | — |
-| **LLMLingua-2 (`rate=0.85`, GPU)** | 333.7 s | 472.0 s (+34.6%) | 369.9 s (+28.3%) | 406.2 s (+31.5%) | -14.5% | — |
-| **PromptPrism (`calibrated_60_40`, Pure CPU)** | **280.4 s** | **377.8 s** | **293.6 s** | **328.0 s (-19.3% / -78.2 s)** | **-14.8%** | **74.6% (53/71)** |
+| Strategy (71 Shared Tasks) | Retail Latency | Airline Latency | Telecom Latency | Overall Avg Latency | Shared `Sys+Tool` Token Cut | Cumulative Uncached Token Cut | Win Rate vs. LLMLingua-2 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Raw (Uncompressed)** | 259.8 s | 350.7 s | 288.3 s | 308.8 s | `0.0%` (`4,272.5`) | `0.0%` (`45,646.1`) | — |
+| **LLMLingua-2 (`rate=0.85`, GPU)** | 333.7 s | 472.0 s (+34.6%) | 369.9 s (+28.3%) | 406.2 s (+31.5%) | `-15.1%` (`3,627.2`) | `-6.9%` (`42,521.2`) | — |
+| **PromptPrism (`calibrated_60_40`, Pure CPU)** | **280.4 s** | **377.8 s** | **293.6 s** | **328.0 s (-19.3% / -78.2 s)** | **`-19.1%` (`3,457.2`)** | **`-9.5%` (`41,323.4`)** | **74.6% (53/71)** |
 
-| Equal-Ratio Pass@1 Success Rate | Domain-Adaptive Compression Ratio |
+| Multi-Turn Pass@1 Success Rate | Domain-Adaptive Real Token Reduction |
 | :---: | :---: |
 | ![Success Rate](results/figures/tau2_equal_1_success_rate.png) | ![Compression Ratio](results/figures/tau2_equal_2_compression_ratio.png) |
 
@@ -123,12 +123,12 @@ To eliminate bias from early task failures or trivial tool loops, we further iso
 | :---: | :---: |
 | ![End-to-End Latency](results/figures/tau2_equal_3_latency.png) | ![Intersection Latency](results/figures/tau2_equal_4_intersection_latency.png) |
 
-#### Why PromptPrism's Compression Ratio Adapts Across Domains
-- **Retail (`-22.8%` overall)**: Static policy compresses `-12.2%`, while multi-indented product/order JSON tool outputs compact losslessly by **`-30.8%`**, outperforming LLMLingua-2's `-19.3%` with 100% valid JSON.
-- **Airline (`-13.9%` overall)**: Static fare/baggage policy compresses `-12.3%` alongside `-15.3%` lossless flight/reservation JSON compaction, boosting Airline Pass@1 to **`82.0%` (41/50)**.
-- **Telecom (`-8.0%` overall)**: A dense ~23k-char troubleshooting manual (`-8.7%` static) paired with already-compact Python object strings (`-0.1%` dynamic). PromptPrism recognizes high information density and avoids damaging diagnostic fields—whereas fixed-rate pruning over-prunes (`-11.7%`) and inflates shared-task latency to `369.9 s` (`+28.3%`).
+#### Why PromptPrism's Real Token Reduction Adapts Across Domains
+- **Retail (`-29.7%` real tokens)**: Static policy compresses `-13.3%`, while multi-indented product/order JSON tool outputs compact losslessly by **`-37.4%`**, beating both LLMLingua-2 `r=0.85` (`-17.4%`) and `r=0.75` (`-24.8%`) with 100% valid JSON.
+- **Airline (`-20.6%` real tokens)**: Static fare/baggage policy compresses `-17.3%` alongside **`-24.5%`** lossless flight/reservation JSON compaction, boosting Airline Pass@1 to **`82.0%` (41/50)**.
+- **Telecom (`-11.1%` real tokens)**: A dense troubleshooting manual (`-11.8%` static) paired with already-compact Python object strings (`-1.5%` dynamic). PromptPrism recognizes high information density and avoids damaging diagnostic fields—whereas fixed-rate `r=0.85` cuts `-14.3%` and inflates shared-task latency to `369.9 s` (`+28.3%`).
 
-> **Note on Unequal Default-Rate Sensitivity (`LLMLingua-2 rate=0.55`, `-40.9%`)**: When LLMLingua-2 is run at its uncalibrated default `rate=0.55` without per-domain tuning, Pass@1 collapses to **`35.3%` (53/150)** (Retail drops to `22.0%`), average latency spikes to **`575.2 s`** (Retail `+108.8%` due to broken JSON retry loops averaging 18.3 turns), and on the 46-task common-success intersection it still takes **`417.1 s`** vs. PromptPrism's **`330.8 s`** (`-20.7%`). Because compression budgets differ (`-40.9%` vs. `-14.9%`), this result is reported separately as evidence of **fixed-rate fragility**, rather than as an equal-budget comparison. Full CSV tables are available in [`results/tau2_qwen27b_iq4/`](results/tau2_qwen27b_iq4/).
+> **Note on Default-Rate Sensitivity (`LLMLingua-2 rate=0.55`, `-42.4%` tokens)**: When LLMLingua-2 is run at an uncalibrated default `rate=0.55` without per-domain tuning, Pass@1 collapses to **`35.3%` (53/150)** (Retail drops to `22.0%`), average latency spikes to **`575.2 s`** (Retail `+108.8%` due to broken JSON retry loops averaging 18.3 turns), and on the 46-task common-success intersection it still takes **`417.1 s`** vs. PromptPrism's **`330.8 s`** (`-20.7%`). Full CSV tables are available in [`results/tau2_qwen27b_iq4/`](results/tau2_qwen27b_iq4/).
 
 ---
 
@@ -157,13 +157,13 @@ Even in the **Telecom domain—where 100% of dynamic tool outputs are Python obj
 
 We evaluate how the four-tier POS prior weights $w_{\text{POS}}$ interact with token/clause deletion thresholds ($\lambda = 0.35$, so POS contributes $1 - \lambda = 0.65$):
 
-| Profile | Pass@1 (150 tasks) | Retail / Airline / Telecom | Context Reduction | Noun Score Floor ($0.65 \cdot w_{\text{noun}}$) | Adverb Ceiling ($0.65 \cdot w_{\text{adv}} + 0.35$) | Thresholds (Token / Clause) | Protects All Nouns? |
+| Profile | Pass@1 (150 tasks) | Retail / Airline / Telecom | Real Token Reduction (`cl100k`) | Noun Score Floor ($0.65 \cdot w_{\text{noun}}$) | Adverb Ceiling ($0.65 \cdot w_{\text{adv}} + 0.35$) | Thresholds (Token / Clause) | Protects All Nouns? |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`calibrated_60_40` (Default, Coupled)** | **65.3% (98/150)** | **70% / 82% / 44%** | -14.9% | `0.39` | `0.61` | `0.35 / 0.38` | Yes (`0.39 > 0.38`) |
-| **`optimal_80_20` (Polarized)** | 62.7% (94/150) | 70% / 74% / 44% | -15.1% | `0.52` | `0.48` | `0.45 / 0.48` | Yes (`0.52 > 0.48`) |
-| **`uncalibrated_60_40` (Fixed Threshold)** | 43.3% (65/150) | 76% / 26% / 28% | -57.5% | `0.39` | `0.61` | `0.45 / 0.48` | **No (`0.39 < 0.45`)** |
+| **`calibrated_60_40` (Default, Coupled)** | **65.3% (98/150)** | **70% / 82% / 44%** | `-20.5%` | `0.39` | `0.61` | `0.35 / 0.38` | Yes (`0.39 > 0.38`) |
+| **`optimal_80_20` (Polarized)** | 62.7% (94/150) | 70% / 74% / 44% | `-20.6%` | `0.52` | `0.48` | `0.45 / 0.48` | Yes (`0.52 > 0.48`) |
+| **`uncalibrated_60_40` (Fixed Threshold)** | 43.3% (65/150) | 76% / 26% / 28% | `-50.5%` | `0.39` | `0.61` | `0.45 / 0.48` | **No (`0.39 < 0.45`)** |
 
-**Key Finding**: Diffing the actual compressed prompts reveals that `optimal_80_20` and `calibrated_60_40` produce **nearly identical text** (Retail is 100% identical; Airline and Telecom differ by only a single line)—meaning the `62.7%` vs. `65.3%` gap reflects LLM sampling variance rather than a structural shift, because both configurations mathematically guarantee strict noun protection (`floor > clause_threshold`). By contrast, lowering POS contrast without recalibrating thresholds (`uncalibrated_60_40`) pushes content nouns below the deletion cutoff, causing destructive `-57.5%` pruning and collapsing Airline/Telecom accuracy to `26%` / `28%`.
+**Key Finding**: Diffing the actual compressed prompts reveals that `optimal_80_20` and `calibrated_60_40` produce **nearly identical text** (Retail is 100% identical; Airline and Telecom differ by only a single line)—meaning the `62.7%` vs. `65.3%` gap reflects LLM sampling variance rather than a structural shift, because both configurations mathematically guarantee strict noun protection (`floor > clause_threshold`). By contrast, lowering POS contrast without recalibrating thresholds (`uncalibrated_60_40`) pushes content nouns below the deletion cutoff, causing destructive `-50.5%` token pruning and collapsing Airline/Telecom accuracy to `26%` / `28%`.
 
 ![POS Ablation](results/figures/tau2_ablation_pos_weights.png)
 
@@ -173,18 +173,18 @@ We evaluate how the four-tier POS prior weights $w_{\text{POS}}$ interact with t
 
 To rule out single-threshold cherry-picking and map the full accuracy–latency–compression frontier, we swept **LLMLingua-2 (GPU)** across **7 fixed rates**—spanning conservative domain-aligned rates (`0.90`, `0.85`, `0.75`, `0.55`) and ACL 2024 paper-standard ratios (`2× = 0.50`, `3× = 0.33`, `5× = 0.20`)—across all 150 τ²-bench tasks (`1,500` total multi-turn task runs alongside Raw, PromptPrism `calibrated_60_40`, and `optimal_80_20`):
 
-| Strategy / Target Rate | Context Reduction | Overall Pass@1 (150) | Retail / Airline / Telecom | Valid Tool Calls | Avg Latency / Task | Compressor Overhead (150) |
+| Strategy / Target Rate | Real Token Reduction (`cl100k`) | Overall Pass@1 (150) | Retail / Airline / Telecom | Valid Tool Calls | Avg Latency / Task | Compressor Overhead (150) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Raw (Uncompressed)** | `0.0%` | 61.3% (92) | 68% / 74% / 42% | **99.3%** | 370.0 s | 0.0 s |
-| **PromptPrism (`calibrated_60_40`, Pure CPU)** | **`-14.9%`** | **65.3% (98) #1** | **70% / 82% / 44%** | 98.1% | 404.7 s | **102.3 s (0 MB VRAM)** |
-| **PromptPrism (`optimal_80_20`, Pure CPU)** | `-15.1%` | 62.7% (94) | 70% / 74% / 44% | 98.8% | 385.3 s | **95.7 s (0 MB VRAM)** |
-| LLMLingua-2 `r=0.90` (`1.11×`, GPU) | `-10.9%` | 63.3% (95) | 66% / 82% / 42% | 98.7% | 353.7 s | 260.7 s (GPU) |
-| LLMLingua-2 `r=0.85` (`1.18×`, GPU) | `-15.0%` | 62.7% (94) | 66% / 80% / 42% | 98.9% | 445.6 s | 376.8 s (GPU) |
-| LLMLingua-2 `r=0.75` (`1.33×`, GPU) | `-22.5%` | 49.3% (74) | 46% / 60% / 42% | 98.2% | 454.9 s | 279.1 s (GPU) |
-| LLMLingua-2 `r=0.55` (`1.82×`, GPU) | `-40.9%` | 35.3% (53) | 22% / 44% / 40% | 99.0% | 575.2 s | — |
-| LLMLingua-2 `r=0.50` (`2.00×`, GPU) | `-47.0%` | 30.0% (45) | 28% / 46% / 16% | 97.6% | 558.3 s | 318.1 s (GPU) |
-| LLMLingua-2 `r=0.33` (`3.03×`, GPU) | `-65.1%` | 24.7% (37) | 6% / 48% / 20% | **70.7%** | **653.8 s (+76.7%)** | 312.1 s (GPU) |
-| LLMLingua-2 `r=0.20` (`5.00×`, GPU) | `-79.6%` | 19.3% (29) | 6% / 30% / 22% | 80.4% | 405.9 s *(early fail)* | 265.3 s (GPU) |
+| **PromptPrism (`calibrated_60_40`, Pure CPU)** | **`-20.5%`** | **65.3% (98) #1** | **70% / 82% / 44%** | 98.1% | 404.7 s | **102.3 s (0 MB VRAM)** |
+| **PromptPrism (`optimal_80_20`, Pure CPU)** | `-20.6%` | 62.7% (94) | 70% / 74% / 44% | 98.8% | 385.3 s | **95.7 s (0 MB VRAM)** |
+| LLMLingua-2 `r=0.90` (`1.11×`, GPU) | `-11.4%` | 63.3% (95) | 66% / 82% / 42% | 98.7% | 353.7 s | 260.7 s (GPU) |
+| LLMLingua-2 `r=0.85` (`1.18×`, GPU) | `-16.1%` | 62.7% (94) | 66% / 80% / 42% | 98.9% | 445.6 s | 376.8 s (GPU) |
+| LLMLingua-2 `r=0.75` (`1.33×`, GPU) | `-24.6%` | 49.3% (74) | 46% / 60% / 42% | 98.2% | 454.9 s | 279.1 s (GPU) |
+| LLMLingua-2 `r=0.55` (`1.82×`, GPU) | `-42.4%` | 35.3% (53) | 22% / 44% / 40% | 99.0% | 575.2 s | — |
+| LLMLingua-2 `r=0.50` (`2.00×`, GPU) | `-48.1%` | 30.0% (45) | 28% / 46% / 16% | 97.6% | 558.3 s | 318.1 s (GPU) |
+| LLMLingua-2 `r=0.33` (`3.03×`, GPU) | `-65.7%` | 24.7% (37) | 6% / 48% / 20% | **70.7%** | **653.8 s (+76.7%)** | 312.1 s (GPU) |
+| LLMLingua-2 `r=0.20` (`5.00×`, GPU) | `-79.7%` | 19.3% (29) | 6% / 30% / 22% | 80.4% | 405.9 s *(early fail)* | 265.3 s (GPU) |
 
 #### 3-Stage Failure Mode Phase Transition (`LLMLingua-2 0.90 → 0.20`)
 
@@ -197,7 +197,7 @@ To rule out single-threshold cherry-picking and map the full accuracy–latency�
 | `0.20` | 121 | 14 | 9 | 32 | **66** | **Stage 3 (Early-Failure Abandonment)**: apparent latency drop reflects premature stop, not speedup |
 
 **Key Sweep Takeaways**:
-- **Strict Pareto Dominance**: PromptPrism (`65.3%`, `-14.9%`, Pure CPU) outperforms **every single LLMLingua-2 rate**—even conservative `r=0.90` (`63.3%` at `-10.9%`). On JSON-heavy Retail tasks, PromptPrism achieves **`70%`** at `-22.8%` cut vs. LLMLingua-2 `r=0.75`'s **`46%`** at `-26.6%` (`+24%` gap proving structure preservation).
+- **Strict Pareto Dominance**: PromptPrism (`65.3%`, **`-20.5%`** real tokens, Pure CPU) outperforms **every single LLMLingua-2 rate**—even conservative `r=0.90` (`63.3%` at `-11.4%`) and `r=0.85` (`62.7%` at `-16.1%`). On JSON-heavy Retail tasks, PromptPrism achieves **`70%`** at **`-29.7%`** token cut vs. LLMLingua-2 `r=0.75`'s **`46%`** at `-24.8%` (`+24%` higher Pass@1 at **deeper** compression, proving structure preservation).
 - **Inverted-U Token-Saving Paradox**: Deeper fixed-rate pruning inflates latency up to **`653.8 s` (`+76.7%`)** at `3×` due to a **27× spike in Tool Schema/Parameter errors (`2 → 54`)**, before collapsing into early-failure abandonment (`66` premature stops) at `5×`.
 - **Pure CPU Beats Every GPU Sweep Run**: PromptPrism's `102.3 s` pure-CPU compression overhead beats **every** LLMLingua-2 GPU sweep run (`260.7–376.8 s`) by **`2.5×–3.7×`** with **0 MB GPU VRAM**. Full sweep tables are stored in [`results/tau2_qwen27b_iq4/`](results/tau2_qwen27b_iq4/).
 
@@ -209,34 +209,32 @@ To rule out single-threshold cherry-picking and map the full accuracy–latency�
 
 ---
 
-### 6. Real Tokenizer Token Savings & Paired Statistical Significance (v3.1 Audit)
+### 6. Cross-Tokenizer Verification & Paired Statistical Significance (v3.1 Audit)
 
-Because LLM API billing and KV cache budgets operate on **BPE tokens** rather than raw character counts (`len()`), we audited all **150 saved τ²-bench trajectories** offline with real tokenizers (`tiktoken:cl100k_base` & `o200k_base`, zero extra GPU calls; see [`results/tau2_qwen27b_iq4/tau2_real_token_audit.csv`](results/tau2_qwen27b_iq4/tau2_real_token_audit.csv)):
+To confirm that real token savings generalize across modern BPE tokenizers, we audited all **150 saved τ²-bench trajectories** under both `tiktoken:cl100k_base` (GPT-4 / Qwen-family class) and `o200k_base` (GPT-4o / o1 class; full audit in [`results/tau2_qwen27b_iq4/tau2_real_token_audit.csv`](results/tau2_qwen27b_iq4/tau2_real_token_audit.csv) and [`all_groups_token_reduction.csv`](results/tau2_qwen27b_iq4/all_groups_token_reduction.csv)):
 
-| Domain (150 Paired Tasks) | Char Cut (`len()`) | **Real Token Cut (`cl100k`)** | **Real Token Cut (`o200k`)** | Dynamic Tool JSON Token Cut (`cl100k`) |
+| Domain (PromptPrism `calibrated_60_40`, 150 Tasks) | Static Policy Cut (`cl100k`) | Dynamic Tool Output Cut (`cl100k`) | **End-to-End Token Cut (`cl100k`)** | **Cross-Check (`o200k`)** |
 | :--- | :---: | :---: | :---: | :---: |
-| **Retail** (50) | `-22.84%` | **`-29.81%`** | **`-29.11%`** | **`-37.37%`** |
-| **Airline** (50) | `-15.10%` | **`-21.16%`** | **`-20.78%`** | **`-24.47%`** |
-| **Telecom** (50) | `-7.95%` | **`-10.63%`** | **`-10.89%`** | `-1.46%` *(conservative protection)* |
-| **Overall (150)** | `-14.14%` | **`-19.48%`** | **`-19.29%`** | **`-28.77%`** |
-
-On the **71-task common-success intersection** (measured directly on saved LLM `messages`), PromptPrism reduces `System + Tool` real tokens by **`-19.08%`** (`3,457.2` vs. Raw `4,272.5`, outperforming equal-ratio LLMLingua-2 `r=0.85`'s `-15.10%` by `~4 pp`) and reduces **cumulative multi-turn uncached input tokens** by **`-9.47%`** (`41,323.4` vs. `45,646.1`, beating LLMLingua-2's `-6.85%`).
+| **Retail** (50) | `-13.3%` | **`-37.4%`** | **`-29.7%`** | **`-29.1%`** |
+| **Airline** (50) | `-17.3%` | **`-24.5%`** | **`-20.6%`** | **`-20.8%`** |
+| **Telecom** (50) | `-11.8%` | `-1.5%` *(conservative protection)* | **`-11.1%`** | **`-10.9%`** |
+| **Overall (150)** | `-13.5%` | **`-28.8%`** | **`-20.5%`** | **`-19.3%`** |
 
 #### Paired Statistical Significance (N = 150 Tasks, Exact McNemar's Test, 10,000× Bootstrap 95% CI & Wilcoxon Latency)
 
 Full 14-group table (including fine-grained calibration rates `0.84 / 0.82 / 0.80 / 0.79`) is stored in [`results/tau2_qwen27b_iq4/statistical_significance.csv`](results/tau2_qwen27b_iq4/statistical_significance.csv):
 
-| Comparison vs. PromptPrism (`calibrated_60_40`, `65.3%`) | Baseline Pass@1 (95% CI) | ΔPass@1 (95% CI) | McNemar Exact $p$ | Shared-Success Latency Δ (Wilcoxon $p$) |
+| Comparison vs. PromptPrism (`calibrated_60_40`, `65.3%`, `-20.5%`) | Baseline Pass@1 (95% CI) | ΔPass@1 (95% CI) | McNemar Exact $p$ | Shared-Success Latency Δ (Wilcoxon $p$) |
 | :--- | :---: | :---: | :---: | :---: |
 | **Raw (Uncompressed)** | `61.3% [53.3, 68.7]` | `+4.0% [-2.7, +10.7]` | `0.3269` *(non-inferior)* | `+4.8% (n=82, p=0.4751, n.s.)` |
-| **PromptPrism (`optimal_80_20`)** | `62.7% [54.7, 70.0]` | `+2.7% [-1.3, +6.7]` | `0.3438` *(equivalent)* | `+5.6% (n=91, p=0.1013, n.s.)` |
-| **Ablation (`uncalibrated_60_40`)** | `43.3% [35.3, 51.3]` | **`+22.0% [+13.3, +30.7]`** | **`6e-6 (***)`** | `-4.8% (n=55, p=0.5188)` |
-| **LLMLingua-2 `r=0.85` (Equal Ratio)** | `62.7% [54.7, 70.0]` | `+2.7% [-4.7, +10.0]` | `0.6076` *(n.s.)* | **`-18.4% (n=79, p=6e-6 ***)`** |
+| **PromptPrism (`optimal_80_20`, `-20.6%`)** | `62.7% [54.7, 70.0]` | `+2.7% [-1.3, +6.7]` | `0.3438` *(equivalent)* | `+5.6% (n=91, p=0.1013, n.s.)` |
+| **Ablation (`uncalibrated_60_40`, `-50.5%`)** | `43.3% [35.3, 51.3]` | **`+22.0% [+13.3, +30.7]`** | **`6e-6 (***)`** | `-4.8% (n=55, p=0.5188)` |
+| **LLMLingua-2 `r=0.85` (`-16.1%`)** | `62.7% [54.7, 70.0]` | `+2.7% [-4.7, +10.0]` | `0.6076` *(n.s.)* | **`-18.4% (n=79, p=6e-6 ***)`** |
 | **LLMLingua-2 `r=0.82`** | `52.7% [44.7, 60.7]` | **`+12.7% [+5.3, +20.7]`** | **`0.0026 (**)`** | `-8.5% (n=70, p=0.0959)` |
-| **LLMLingua-2 `r=0.75`** | `49.3% [41.3, 57.3]` | **`+16.0% [+8.7, +23.3]`** | **`7e-5 (***)`** | **`-15.9% (n=68, p=0.0131 *)`** |
-| **LLMLingua-2 `r=0.55 → 0.20`** | `35.3% → 19.3%` | **`+30.0% → +46.0%`** | **`< 1e-6 (***)`** | **`-20.6% (p < 0.05)`** |
+| **LLMLingua-2 `r=0.75` (`-24.6%`)** | `49.3% [41.3, 57.3]` | **`+16.0% [+8.7, +23.3]`** | **`7e-5 (***)`** | **`-15.9% (n=68, p=0.0131 *)`** |
+| **LLMLingua-2 `r=0.55 → 0.20` (`-42.4% → -79.7%`)** | `35.3% → 19.3%` | **`+30.0% → +46.0%`** | **`< 1e-6 (***)`** | **`-20.6% (p < 0.05)`** |
 
-- **Statistical Takeaway**: Against **Raw**, PromptPrism achieves **formal non-inferiority** on Pass@1 (`95% CI lower bound = -2.7%`) with **no statistically significant latency overhead** (`p = 0.4751`). Against **LLMLingua-2**, it achieves **highly significant latency speedup at matched ratio (`r=0.85`, `-18.4%`, $p = 6 \times 10^{-6}$)** and **statistically significant Pass@1 dominance across every ratio $r \le 0.82$ ($p < 0.01$ to $p < 10^{-6}$)**.
+- **Statistical Takeaway**: Against **Raw**, PromptPrism achieves **formal non-inferiority** on Pass@1 (`95% CI lower bound = -2.7%`) with **no statistically significant latency overhead** (`p = 0.4751`) while saving **`-20.5%` real tokens**. Against **LLMLingua-2**, it delivers **deeper real token savings AND highly significant latency speedup vs. `r=0.85` (`-18.4%`, $p = 6 \times 10^{-6}$)**, and **statistically significant Pass@1 dominance across every ratio $r \le 0.82$ ($p < 0.01$ to $p < 10^{-6}$)**.
 
 ---
 
@@ -263,10 +261,10 @@ PromptPrism/
 │   └── data_prep/                   # Bilingual real-world corpus builders (WikiSQL / ToolBench / Law / Code)
 ├── benchmarks/
 │   ├── quickstart_demo.py           # Zero-dependency quickstart demo
-│   ├── evaluate_token_metrics.py    # Char vs. real tokenizer (cl100k / o200k) reduction evaluator
+│   ├── evaluate_token_metrics.py    # Real tokenizer (cl100k / o200k) reduction evaluator
 │   ├── sample_docs/                 # Multi-format sample benchmark documents (DOCX/ODT/XLSX/TXT)
 │   ├── tau2/
-│   │   ├── run_unified_5groups.py                  # Unified 5-group τ²-bench harness (native char + real token logging)
+│   │   ├── run_unified_5groups.py                  # Unified 5-group τ²-bench harness (real token reduction)
 │   │   ├── run_llmlingua2_rate_sweep.py            # Multi-rate LLMLingua-2 sweep harness (0.90 -> 0.20)
 │   │   ├── statistical_significance.py             # Paired McNemar, 10,000x Bootstrap 95% CI & Wilcoxon latency tests
 │   │   ├── audit_real_tokens_from_trajectories.py  # Offline real-tokenizer audit on saved trajectories
@@ -283,7 +281,7 @@ PromptPrism/
 │   └── prompt_boundary_tagger/      # Pretrained ONNX Int8 weights (tracked via Git LFS)
 ├── results/
 │   ├── figures/                     # Publication-grade 300 DPI benchmark figures
-│   ├── token_metrics_summary.csv    # Char vs. real tokenizer (cl100k / o200k) summary on policies & docs
+│   ├── token_metrics_summary.csv    # Real tokenizer (cl100k / o200k) reduction summary on policies & docs
 │   ├── tau2_qwen27b_iq4/            # τ²-bench summaries, rate calibration (0.79–0.85), policy snapshots, real-token audit & stats
 │   └── onnx_tagger/                 # ONNX tagger summary CSVs
 ├── scripts/
@@ -447,7 +445,7 @@ conda activate PromptPrism
 # Verify v3.1 ONNX SCHEMA/DATA fallback, exact char_salience alignment, and real token metrics
 python tests/test_v31_fixes.py
 
-# Evaluate Char vs. real tokenizer (cl100k / o200k) reduction across policies & sample docs
+# Evaluate real tokenizer (cl100k / o200k) reduction across policies & sample docs
 python benchmarks/evaluate_token_metrics.py
 ```
 

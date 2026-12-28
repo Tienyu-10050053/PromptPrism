@@ -1,7 +1,7 @@
-"""Evaluate both Character Reduction % and Real Tokenizer Token Reduction %
+"""Evaluate real LLM tokenizer token reduction (`cl100k_base` & `o200k_base`)
 across τ²-bench policy snapshots and multi-format sample documents.
 
-Outputs a thesis-ready CSV table to ``results/token_metrics_summary.csv``.
+Outputs a CSV summary table to ``results/token_metrics_summary.csv``.
 """
 
 from __future__ import annotations
@@ -38,9 +38,6 @@ def main() -> None:
             {
                 "category": "tau2_policy",
                 "name": f"policy_{domain}",
-                "origin_chars": res.origin_chars,
-                "compressed_chars": res.compressed_chars,
-                "char_reduction_pct": round(res.reduction_pct, 2),
                 "origin_tokens_cl100k": t_cl100k["origin_tokens"],
                 "compressed_tokens_cl100k": t_cl100k["compressed_tokens"],
                 "token_reduction_cl100k_pct": round(t_cl100k["token_reduction_rate"], 2),
@@ -69,9 +66,6 @@ def main() -> None:
                 {
                     "category": "sample_doc",
                     "name": doc_path.name,
-                    "origin_chars": res.origin_chars,
-                    "compressed_chars": res.compressed_chars,
-                    "char_reduction_pct": round(res.reduction_pct, 2),
                     "origin_tokens_cl100k": t_cl100k["origin_tokens"],
                     "compressed_tokens_cl100k": t_cl100k["compressed_tokens"],
                     "token_reduction_cl100k_pct": round(t_cl100k["token_reduction_rate"], 2),
@@ -90,12 +84,11 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"\n{'Name':<42} | {'Char Cut':>9} | {'cl100k Cut':>10} | {'o200k Cut':>10} | {'Time(ms)':>8}")
-    print("-" * 92)
+    print(f"\n{'Name':<42} | {'cl100k Cut':>10} | {'o200k Cut':>10} | {'Time(ms)':>8}")
+    print("-" * 80)
     for r in rows:
         print(
             f"{r['name'][:42]:<42} | "
-            f"{r['char_reduction_pct']:>8.2f}% | "
             f"{r['token_reduction_cl100k_pct']:>9.2f}% | "
             f"{r['token_reduction_o200k_pct']:>9.2f}% | "
             f"{r['elapsed_ms']:>8.1f}"

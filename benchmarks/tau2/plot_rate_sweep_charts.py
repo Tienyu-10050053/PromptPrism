@@ -1,12 +1,18 @@
 """
-PromptPrism τ²-bench Multi-Rate Sweep Figure Generator
+PromptPrism τ²-bench Real-Token Figure Generator
 (benchmarks/tau2/plot_rate_sweep_charts.py)
 
-Reads strictly from tracked summary CSVs under `results/tau2_qwen27b_iq4/` and
-generates 3 publication-grade 300 DPI English figures in `results/figures/`:
-  1. tau2_sweep_1_pareto_frontier.png   — 10-group Pass@1 Pareto frontier & per-domain proof
+Reads strictly from tracked summary CSVs (real BPE `tiktoken:cl100k_base` token
+reduction) under `results/tau2_qwen27b_iq4/` and generates all 8 publication-grade
+300 DPI English figures in `results/figures/`:
+  1. tau2_sweep_1_pareto_frontier.png    — 10-group Pass@1 Pareto frontier & per-domain proof
   2. tau2_sweep_2_latency_and_failure.png — Inverted-U latency paradox & 3-stage failure breakdown
   3. tau2_sweep_3_overhead_all_rates.png  — Pure CPU overhead vs. all GPU sweep runs & 100% ONNX Telecom
+  4. tau2_equal_1_success_rate.png        — Main 3-group Pass@1 across domains
+  5. tau2_equal_2_compression_ratio.png   — Domain-adaptive real token reduction (`cl100k_base`)
+  6. tau2_equal_3_latency.png             — Full 150-task end-to-end latency
+  7. tau2_equal_4_intersection_latency.png— 71-task shared-success latency & real token cut
+  8. tau2_ablation_pos_weights.png        — POS weight & threshold coupling ablation (Pass@1 + real token cut)
 """
 
 from pathlib import Path
@@ -138,13 +144,13 @@ def plot_pareto_frontier(raw_pt, pp60_pt, pp80_pt, lingua_pts, domain_series):
     l_reds = [x["red"] for x in lingua_pts]
     l_pass = [x["pass1"] for x in lingua_pts]
 
-    ax1.axvspan(-3, 18.5, color="#ECFDF5", alpha=0.55, zorder=0)
-    ax1.axvspan(18.5, 55.0, color="#FFFBEB", alpha=0.55, zorder=0)
+    ax1.axvspan(-3, 22.5, color="#ECFDF5", alpha=0.55, zorder=0)
+    ax1.axvspan(22.5, 55.0, color="#FFFBEB", alpha=0.55, zorder=0)
     ax1.axvspan(55.0, 86.0, color="#FEF2F2", alpha=0.55, zorder=0)
-    ax1.axvline(18.5, color="#CBD5E1", linestyle=":", lw=1.0, zorder=1)
+    ax1.axvline(22.5, color="#CBD5E1", linestyle=":", lw=1.0, zorder=1)
     ax1.axvline(55.0, color="#CBD5E1", linestyle=":", lw=1.0, zorder=1)
-    ax1.text(7.5, 76.8, "Safe Zone", ha="center", va="top", fontsize=8.4, fontweight="bold", color="#065F46")
-    ax1.text(36.7, 76.8, "Semantic / Policy Cliff", ha="center", va="top", fontsize=8.4, fontweight="bold", color="#B45309")
+    ax1.text(9.8, 76.8, "Safe Zone", ha="center", va="top", fontsize=8.4, fontweight="bold", color="#065F46")
+    ax1.text(38.8, 76.8, "Semantic / Policy Cliff", ha="center", va="top", fontsize=8.4, fontweight="bold", color="#B45309")
     ax1.text(70.5, 76.8, "Structural Collapse", ha="center", va="top", fontsize=8.4, fontweight="bold", color="#991B1B")
 
     ax1.axhline(raw_pt["pass1"], color=C_RAW, linestyle="--", lw=1.2, alpha=0.7, zorder=2)
@@ -163,23 +169,23 @@ def plot_pareto_frontier(raw_pt, pp60_pt, pp80_pt, lingua_pts, domain_series):
                  fontsize=7.9, fontweight="bold", color=C_RAW, ha="left",
                  arrowprops=dict(arrowstyle="-", color=C_RAW, lw=0.8, alpha=0.7))
     ax1.annotate(
-        f"PromptPrism 60/40: {pp60_pt['pass1']:.1f}%\n(-{pp60_pt['red']:.1f}%, Pure CPU, 0 MB VRAM)\nDominates ALL 7 GPU rates",
-        xy=(pp60_pt["red"], pp60_pt["pass1"]), xytext=(24.5, 62.5), fontsize=8.1, fontweight="bold", color="#065F46",
+        f"PromptPrism 60/40: {pp60_pt['pass1']:.1f}%\n(-{pp60_pt['red']:.1f}% tokens, Pure CPU, 0 MB VRAM)\nDominates ALL 7 GPU rates",
+        xy=(pp60_pt["red"], pp60_pt["pass1"]), xytext=(30.0, 62.5), fontsize=8.0, fontweight="bold", color="#065F46",
         bbox=dict(boxstyle="round,pad=0.32", fc="#ECFDF5", ec=C_PP6040, lw=1.2),
         arrowprops=dict(arrowstyle="->", color=C_PP6040, lw=1.4, connectionstyle="arc3,rad=0.10"), zorder=8
     )
-    ax1.annotate(f"80/20 ({pp80_pt['pass1']:.1f}%)", xy=(pp80_pt["red"], pp80_pt["pass1"]), xytext=(22.0, 55.0),
+    ax1.annotate(f"80/20 ({pp80_pt['pass1']:.1f}%)", xy=(pp80_pt["red"], pp80_pt["pass1"]), xytext=(28.5, 55.2),
                  fontsize=7.8, fontweight="bold", color=C_PP8020,
                  arrowprops=dict(arrowstyle="->", color=C_PP8020, lw=1.0), zorder=8)
 
     pts_offsets = {
-        "r=0.90": ("r=0.90\n63.3%", (3.8, 69.2), "center"),
-        "r=0.85": ("r=0.85\n62.7%", (10.8, 54.5), "center"),
-        "r=0.75": ("r=0.75\n49.3%", (14.2, 43.2), "center"),
-        "r=0.55": ("r=0.55\n35.3%", (33.5, 29.0), "center"),
-        "r=0.50": ("r=0.50 (2×)\n30.0%", (50.5, 35.5), "left"),
-        "r=0.33": ("r=0.33 (3×)\n24.7%", (65.1, 32.0), "center"),
-        "r=0.20": ("r=0.20 (5×)\n19.3%", (76.5, 11.2), "center"),
+        "r=0.90": ("r=0.90\n63.3%", (5.2, 69.5), "center"),
+        "r=0.85": ("r=0.85\n62.7%", (11.0, 54.5), "center"),
+        "r=0.75": ("r=0.75\n49.3%", (15.0, 43.2), "center"),
+        "r=0.55": ("r=0.55\n35.3%", (34.0, 29.0), "center"),
+        "r=0.50": ("r=0.50 (2×)\n30.0%", (51.5, 36.0), "left"),
+        "r=0.33": ("r=0.33 (3×)\n24.7%", (65.7, 32.5), "center"),
+        "r=0.20": ("r=0.20 (5×)\n19.3%", (76.2, 11.2), "center"),
     }
     for pt in lingua_pts:
         txt, xytext, ha = pts_offsets[pt["label"]]
@@ -187,13 +193,13 @@ def plot_pareto_frontier(raw_pt, pp60_pt, pp80_pt, lingua_pts, domain_series):
                      color="#991B1B", ha=ha, va="center",
                      arrowprops=dict(arrowstyle="-", color=C_LINGUA, lw=0.7, alpha=0.65), zorder=6)
 
-    ax1.annotate("-13.4% Cliff\n(0.85 → 0.75)", xy=(18.8, 55.8), xytext=(35.5, 46.2),
+    ax1.annotate("-13.4% Cliff\n(0.85 → 0.75)", xy=(20.4, 56.0), xytext=(38.5, 46.2),
                  fontsize=7.8, fontweight="bold", color="#B45309",
                  bbox=dict(boxstyle="round,pad=0.24", fc="#FFFBEB", ec="#F59E0B", lw=1.0),
                  arrowprops=dict(arrowstyle="->", color="#D97706", lw=1.1, connectionstyle="arc3,rad=-0.12"), zorder=7)
 
-    ax1.set_title("(a) 10-Group Pareto Frontier: Pass@1 vs. Compression Ratio", fontsize=10.5, fontweight="bold", color=C_DARK, pad=8)
-    ax1.set_xlabel("Actual End-to-End Context Reduction (%)", fontsize=9.2, fontweight="bold", color=C_DARK)
+    ax1.set_title("(a) 10-Group Pareto Frontier: Pass@1 vs. Real Token Reduction", fontsize=10.3, fontweight="bold", color=C_DARK, pad=8)
+    ax1.set_xlabel("Actual End-to-End Token Reduction (%, cl100k_base)", fontsize=9.2, fontweight="bold", color=C_DARK)
     ax1.set_ylabel("Overall Pass@1 (%)", fontsize=9.2, fontweight="bold", color=C_DARK)
     ax1.set_xlim(-3, 86)
     ax1.set_ylim(5, 78.5)
@@ -215,8 +221,8 @@ def plot_pareto_frontier(raw_pt, pp60_pt, pp80_pt, lingua_pts, domain_series):
                      fontsize=6.9, fontweight="bold" if i == 4 else "normal",
                      color="#065F46" if i == 4 else C_DARK)
 
-    ax2.annotate("+24% vs r=0.75\nat matched ~23% Retail cut", xy=(0 + 2 * w, 72.5), xytext=(0.15, 92.5),
-                 fontsize=7.6, fontweight="bold", color="#065F46",
+    ax2.annotate("+24% vs r=0.75\n(-29.7% vs -24.8% Retail tokens)", xy=(0 + 2 * w, 72.5), xytext=(0.12, 92.5),
+                 fontsize=7.4, fontweight="bold", color="#065F46",
                  bbox=dict(boxstyle="round,pad=0.25", fc="#ECFDF5", ec=C_PP6040, lw=1.0),
                  arrowprops=dict(arrowstyle="->", color=C_PP6040, lw=1.1), zorder=6)
 
@@ -252,10 +258,10 @@ def plot_latency_and_failure(raw_pt, pp60_pt, pp80_pt, lingua_pts, df_fail):
     l_reds = [x["red"] for x in lingua_pts]
     l_lats = [x["lat"] for x in lingua_pts]
 
-    ax1.axvspan(-3, 18.5, color="#ECFDF5", alpha=0.50, zorder=0)
-    ax1.axvspan(18.5, 55.0, color="#FFFBEB", alpha=0.50, zorder=0)
+    ax1.axvspan(-3, 22.5, color="#ECFDF5", alpha=0.50, zorder=0)
+    ax1.axvspan(22.5, 55.0, color="#FFFBEB", alpha=0.50, zorder=0)
     ax1.axvspan(55.0, 86.0, color="#FEF2F2", alpha=0.50, zorder=0)
-    ax1.axvline(18.5, color="#CBD5E1", linestyle=":", lw=1.0, zorder=1)
+    ax1.axvline(22.5, color="#CBD5E1", linestyle=":", lw=1.0, zorder=1)
     ax1.axvline(55.0, color="#CBD5E1", linestyle=":", lw=1.0, zorder=1)
 
     ax1.axhline(raw_pt["lat"], color=C_RAW, linestyle="--", lw=1.2, alpha=0.7, zorder=2)
@@ -270,21 +276,21 @@ def plot_latency_and_failure(raw_pt, pp60_pt, pp80_pt, lingua_pts, df_fail):
     ax1.scatter([pp60_pt["red"]], [pp60_pt["lat"]], color=C_PP6040, marker="*", s=300, ec="#FFFFFF", lw=1.2,
                 label=f"PromptPrism 60/40 ({pp60_pt['lat']:.1f} s)", zorder=7)
 
-    ax1.annotate("Raw\n370 s", xy=(0.0, raw_pt["lat"]), xytext=(0.2, 435), fontsize=7.8, fontweight="bold", color=C_RAW,
+    ax1.annotate("Raw\n370 s", xy=(0.0, raw_pt["lat"]), xytext=(0.2, 438), fontsize=7.8, fontweight="bold", color=C_RAW,
                  arrowprops=dict(arrowstyle="-", color=C_RAW, lw=0.8, alpha=0.7))
-    ax1.annotate(f"60/40: {pp60_pt['lat']:.1f} s", xy=(pp60_pt["red"], pp60_pt["lat"]), xytext=(22.5, 342),
+    ax1.annotate(f"60/40: {pp60_pt['lat']:.1f} s", xy=(pp60_pt["red"], pp60_pt["lat"]), xytext=(28.0, 342),
                  fontsize=7.8, fontweight="bold", color="#065F46",
                  arrowprops=dict(arrowstyle="->", color=C_PP6040, lw=1.1))
-    ax1.annotate(f"80/20: {pp80_pt['lat']:.1f} s", xy=(pp80_pt["red"], pp80_pt["lat"]), xytext=(22.5, 294),
+    ax1.annotate(f"80/20: {pp80_pt['lat']:.1f} s", xy=(pp80_pt["red"], pp80_pt["lat"]), xytext=(28.0, 294),
                  fontsize=7.8, fontweight="bold", color=C_PP8020,
                  arrowprops=dict(arrowstyle="->", color=C_PP8020, lw=1.0))
 
     lat_offsets = {
-        "r=0.90": ((5.5, 294), "center"),
-        "r=0.85": ((9.5, 512), "center"),
-        "r=0.75": ((30.5, 412), "left"),
-        "r=0.55": ((32.0, 622), "center"),
-        "r=0.50": ((49.5, 495), "left"),
+        "r=0.90": ((6.5, 294), "center"),
+        "r=0.85": ((11.5, 515), "center"),
+        "r=0.75": ((33.5, 412), "left"),
+        "r=0.55": ((33.0, 622), "center"),
+        "r=0.50": ((51.5, 495), "left"),
     }
     for pt in lingua_pts:
         if pt["label"] in lat_offsets:
@@ -294,16 +300,16 @@ def plot_latency_and_failure(raw_pt, pp60_pt, pp80_pt, lingua_pts, df_fail):
                          arrowprops=dict(arrowstyle="-", color=C_LINGUA, lw=0.7, alpha=0.65), zorder=6)
 
     ax1.annotate("Retry-Loop Peak (r=0.33)\n653.8 s (+76.7% vs Raw)",
-                 xy=(65.1, 653.8), xytext=(33.0, 682), fontsize=8.0, fontweight="bold", color="#991B1B",
+                 xy=(65.7, 653.8), xytext=(33.0, 682), fontsize=8.0, fontweight="bold", color="#991B1B",
                  bbox=dict(boxstyle="round,pad=0.28", fc="#FEF2F2", ec=C_LINGUA, lw=1.2),
                  arrowprops=dict(arrowstyle="->", color=C_LINGUA, lw=1.3), zorder=8)
     ax1.annotate("r=0.20 (405.9 s)\nEarly-failure collapse\n(19.3% Pass@1)",
-                 xy=(79.6, 405.9), xytext=(59.5, 315), fontsize=7.6, fontweight="bold", color="#991B1B", ha="center",
+                 xy=(79.7, 405.9), xytext=(60.0, 315), fontsize=7.6, fontweight="bold", color="#991B1B", ha="center",
                  bbox=dict(boxstyle="round,pad=0.26", fc="#FFFFFF", ec=C_LINGUA, lw=1.0, ls="--"),
                  arrowprops=dict(arrowstyle="->", color=C_LINGUA, lw=1.1, connectionstyle="arc3,rad=0.14"), zorder=8)
 
     ax1.set_title("(a) Inverted-U Token-Saving Paradox (All 150 Tasks)", fontsize=10.5, fontweight="bold", color=C_DARK, pad=8)
-    ax1.set_xlabel("Actual End-to-End Context Reduction (%)", fontsize=9.2, fontweight="bold", color=C_DARK)
+    ax1.set_xlabel("Actual End-to-End Token Reduction (%, cl100k_base)", fontsize=9.2, fontweight="bold", color=C_DARK)
     ax1.set_ylabel("Avg End-to-End Latency / Task (s)", fontsize=9.2, fontweight="bold", color=C_DARK)
     ax1.set_xlim(-3, 86)
     ax1.set_ylim(250, 745)
@@ -443,11 +449,212 @@ def plot_overhead_all_rates(lingua_pts):
     print(f"[✓] Saved: {out}")
 
 
+def plot_equal_and_ablation_figures():
+    """Regenerate tau2_equal_1..4 & tau2_ablation_pos_weights with unified real token metrics."""
+    df_5g = pd.read_csv(RES_DIR / "tau_unified_5groups_summary.csv")
+    df_85 = pd.read_csv(RES_DIR / "llmlingua2_rate085_summary.csv")
+    df_d5 = pd.read_csv(RES_DIR / "tau_unified_5groups_domain_breakdown.csv")
+    df_d85 = pd.read_csv(RES_DIR / "llmlingua2_rate085_domain_breakdown.csv")
+
+    def row_sub(df, s):
+        return df[df["實驗組別"].astype(str).str.contains(s, regex=False)].iloc[0]
+
+    def dom_vals(df_d, col, substr=None, use_abs=False):
+        sub = df_d if substr is None else df_d[df_d["實驗組別"].astype(str).str.contains(substr, regex=False)]
+        vals = []
+        for kw in ["Retail", "Airline", "Telecom"]:
+            m = sub[sub["測試領域"].astype(str).str.contains(kw, regex=False)].iloc[0]
+            v = _parse_float(m[col])
+            vals.append(abs(v) if use_abs else v)
+        return vals
+
+    def dom_counts(df_d, substr=None):
+        sub = df_d if substr is None else df_d[df_d["實驗組別"].astype(str).str.contains(substr, regex=False)]
+        out = []
+        for kw in ["Retail", "Airline", "Telecom"]:
+            m = sub[sub["測試領域"].astype(str).str.contains(kw, regex=False)].iloc[0]
+            m_cnt = re.search(r"\((\d+)/(\d+)\)", str(m["任務成功率"]))
+            out.append(f"({m_cnt.group(1)}/{m_cnt.group(2)})" if m_cnt else "")
+        return out
+
+    r_raw = row_sub(df_5g, "Raw")
+    r_60 = row_sub(df_5g, "calibrated_60_40")
+    r_80 = row_sub(df_5g, "Adaptive 0.8/0.2")
+    r_unc = row_sub(df_5g, "uncalibrated_60_40")
+    r_85 = df_85.iloc[0]
+
+    domains_x = ["Retail\n(50 tasks)", "Airline\n(50 tasks)", "Telecom\n(50 tasks)", "Overall\n(150 tasks)"]
+    x = np.arange(4)
+    w = 0.25
+
+    def _style_bar(ax, title, ylabel, xlabels, ylim):
+        ax.set_title(title, fontsize=13.0, fontweight="bold", color=C_DARK, pad=28)
+        ax.set_ylabel(ylabel, fontsize=11.0, fontweight="bold", color=C_DARK)
+        ax.set_xticks(x)
+        ax.set_xticklabels(xlabels, fontsize=10.2, fontweight="bold", color=C_DARK)
+        ax.set_ylim(0, ylim)
+        ax.axvline(2.5, color="#CBD5E1", linestyle="--", lw=1.1, zorder=1)
+        ax.grid(axis="y", linestyle="--", lw=0.7, color=C_GRID, zorder=0)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.tick_params(axis="y", labelsize=10.0)
+
+    # 1. tau2_equal_1_success_rate.png
+    raw_s = dom_vals(df_d5, "任務成功率", "Raw") + [_parse_float(r_raw["終端任務成功率"])]
+    l85_s = dom_vals(df_d85, "任務成功率") + [_parse_float(r_85["終端任務成功率"])]
+    p60_s = dom_vals(df_d5, "任務成功率", "calibrated_60_40") + [_parse_float(r_60["終端任務成功率"])]
+    raw_c = [f"({int(round(v / 2))}/50)" for v in raw_s[:3]] + ["(92/150)"]
+    l85_c = [f"({int(round(v / 2))}/50)" for v in l85_s[:3]] + ["(94/150)"]
+    p60_c = [f"({int(round(v / 2))}/50)" for v in p60_s[:3]] + ["(98/150)"]
+
+    fig, ax = plt.subplots(figsize=(11.2, 5.8), dpi=300)
+    b1 = ax.bar(x - w, raw_s, w, label=f"Raw Uncompressed ({raw_s[3]:.1f}%)", color=C_RAW, ec="white", lw=0.8, zorder=3)
+    b2 = ax.bar(x,     l85_s, w, label=f"LLMLingua-2 r=0.85, GPU ({l85_s[3]:.1f}% | -16.1% tokens)", color=C_LINGUA, ec="white", lw=0.8, zorder=3)
+    b3 = ax.bar(x + w, p60_s, w, label=f"PromptPrism 60/40 Calibrated, CPU ({p60_s[3]:.1f}% | -20.5% tokens)", color=C_PP6040, ec="white", lw=0.8, zorder=3)
+    for bars, cnts, col in [(b1, raw_c, "#334155"), (b2, l85_c, "#991B1B"), (b3, p60_c, "#065F46")]:
+        for b, c in zip(bars, cnts):
+            y = b.get_height()
+            ax.text(b.get_x() + b.get_width() / 2, y + 1.4, f"{y:.1f}%\n{c}", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color=col)
+    ax.annotate("#1 across all 3 domains (Pure CPU, deeper token cut)\n+4.0% (+6 tasks) vs Raw | +2.6% (+4 tasks) vs LLMLingua-2",
+                xy=(3 + w, p60_s[3] + 10.5), xytext=(2.25, 94.0), ha="center", fontsize=8.8, fontweight="bold", color="#065F46",
+                bbox=dict(boxstyle="round,pad=0.32", fc="#ECFDF5", ec=C_PP6040, lw=1.2),
+                arrowprops=dict(arrowstyle="->", color=C_PP6040, lw=1.4))
+    _style_bar(ax, "Multi-Turn Task Success Rate on τ²-bench (Pass@1 | qwen27b-iq4)", "Task Success Rate (%)", domains_x, 110)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.07), ncol=3, fontsize=8.5, frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1")
+    plt.tight_layout()
+    fig.savefig(OUT_DIR / "tau2_equal_1_success_rate.png", dpi=300)
+    plt.close(fig)
+    print(f"[✓] Saved: {OUT_DIR / 'tau2_equal_1_success_rate.png'}")
+
+    # 2. tau2_equal_2_compression_ratio.png (Real cl100k_base Token Reduction)
+    raw_r = [0.0, 0.0, 0.0, 0.0]
+    l85_r = dom_vals(df_d85, "全鏈路壓縮率", use_abs=True) + [abs(_parse_float(r_85["全鏈路壓縮率"]))]
+    p60_r = dom_vals(df_d5, "全鏈路壓縮率", "calibrated_60_40", use_abs=True) + [abs(_parse_float(r_60["全鏈路壓縮率"]))]
+
+    fig, ax = plt.subplots(figsize=(11.2, 5.8), dpi=300)
+    b1 = ax.bar(x - w, raw_r, w, label="Raw Uncompressed (0.0%)", color=C_RAW, ec="white", lw=0.8, zorder=3)
+    b2 = ax.bar(x,     l85_r, w, label=f"LLMLingua-2 r=0.85, GPU (-{l85_r[3]:.1f}% tokens)", color=C_LINGUA, ec="white", lw=0.8, zorder=3)
+    b3 = ax.bar(x + w, p60_r, w, label=f"PromptPrism 60/40 Calibrated, CPU (-{p60_r[3]:.1f}% tokens)", color=C_PP6040, ec="white", lw=0.8, zorder=3)
+    for b in b1:
+        ax.text(b.get_x() + b.get_width() / 2, 0.6, "0.0%", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color="#334155")
+    for bars, col in [(b2, "#991B1B"), (b3, "#065F46")]:
+        for b in bars:
+            y = b.get_height()
+            ax.text(b.get_x() + b.get_width() / 2, y + 0.7, f"-{y:.1f}%", ha="center", va="bottom", fontsize=9.2, fontweight="bold", color=col)
+    ax.annotate(f"Deeper real BPE token savings (-{p60_r[3]:.1f}% vs -{l85_r[3]:.1f}%)\nAdapts automatically: -{p60_r[0]:.1f}% Retail / -{p60_r[2]:.1f}% dense Telecom",
+                xy=(3 + w, p60_r[3] + 2.8), xytext=(2.15, 31.5), ha="center", fontsize=8.8, fontweight="bold", color="#065F46",
+                bbox=dict(boxstyle="round,pad=0.32", fc="#ECFDF5", ec=C_PP6040, lw=1.2),
+                arrowprops=dict(arrowstyle="->", color=C_PP6040, lw=1.4))
+    _style_bar(ax, "Domain-Adaptive Real Token Reduction (cl100k_base | Static Policy + Tool Outputs)", "Real Token Reduction (%, cl100k_base)", domains_x, 38)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.07), ncol=3, fontsize=8.8, frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1")
+    plt.tight_layout()
+    fig.savefig(OUT_DIR / "tau2_equal_2_compression_ratio.png", dpi=300)
+    plt.close(fig)
+    print(f"[✓] Saved: {OUT_DIR / 'tau2_equal_2_compression_ratio.png'}")
+
+    # 3. tau2_equal_3_latency.png
+    raw_l = dom_vals(df_d5, "平均單題耗時", "Raw") + [_parse_float(r_raw["平均單題耗時"])]
+    l85_l = dom_vals(df_d85, "平均單題耗時") + [_parse_float(r_85["平均單題耗時"])]
+    p60_l = dom_vals(df_d5, "平均單題耗時", "calibrated_60_40") + [_parse_float(r_60["平均單題耗時"])]
+
+    fig, ax = plt.subplots(figsize=(11.2, 5.8), dpi=300)
+    b1 = ax.bar(x - w, raw_l, w, label=f"Raw Uncompressed ({raw_l[3]:.1f}s)", color=C_RAW, ec="white", lw=0.8, zorder=3)
+    b2 = ax.bar(x,     l85_l, w, label=f"LLMLingua-2 r=0.85, GPU ({l85_l[3]:.1f}s)", color=C_LINGUA, ec="white", lw=0.8, zorder=3)
+    b3 = ax.bar(x + w, p60_l, w, label=f"PromptPrism 60/40 Calibrated, CPU ({p60_l[3]:.1f}s)", color=C_PP6040, ec="white", lw=0.8, zorder=3)
+    for bars, col in [(b1, "#334155"), (b2, "#991B1B"), (b3, "#065F46")]:
+        for b in bars:
+            y = b.get_height()
+            ax.text(b.get_x() + b.get_width() / 2, y + 10, f"{y:.1f}s", ha="center", va="bottom", fontsize=9.0, fontweight="bold", color=col)
+    ax.annotate("Faster than GPU LLMLingua-2 across all 3 domains\nOverall -9.2% (-40.9s / task) with 0 MB VRAM",
+                xy=(3 + w, p60_l[3] + 35), xytext=(2.35, 665), ha="center", fontsize=8.8, fontweight="bold", color="#065F46",
+                bbox=dict(boxstyle="round,pad=0.32", fc="#ECFDF5", ec=C_PP6040, lw=1.2),
+                arrowprops=dict(arrowstyle="->", color=C_PP6040, lw=1.4))
+    _style_bar(ax, "Full-Dataset End-to-End Task Latency (Lower is Better | 150 Tasks)", "Avg End-to-End Latency / Task (s)", domains_x, 760)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.07), ncol=3, fontsize=8.8, frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1")
+    plt.tight_layout()
+    fig.savefig(OUT_DIR / "tau2_equal_3_latency.png", dpi=300)
+    plt.close(fig)
+    print(f"[✓] Saved: {OUT_DIR / 'tau2_equal_3_latency.png'}")
+
+    # 4. tau2_equal_4_intersection_latency.png (71 Shared Tasks with Real Token Cut)
+    tri_x = ["Retail\n(19 shared)", "Airline\n(32 shared)", "Telecom\n(20 shared)", "Overall\n(71 shared)"]
+    tri_raw = [259.8, 350.7, 288.3, 308.8]
+    tri_l85 = [333.7, 472.0, 369.9, 406.2]
+    tri_p60 = [280.4, 377.8, 293.6, 328.0]
+
+    fig, ax = plt.subplots(figsize=(11.2, 5.8), dpi=300)
+    b1 = ax.bar(x - w, tri_raw, w, label="Raw Uncompressed (308.8s | 0.0%)", color=C_RAW, ec="white", lw=0.8, zorder=3)
+    b2 = ax.bar(x,     tri_l85, w, label="LLMLingua-2 r=0.85, GPU (406.2s | -15.1% tokens)", color=C_LINGUA, ec="white", lw=0.8, zorder=3)
+    b3 = ax.bar(x + w, tri_p60, w, label="PromptPrism 60/40, CPU (328.0s | -19.1% tokens)", color=C_PP6040, ec="white", lw=0.8, zorder=3)
+    for bars, col in [(b1, "#334155"), (b2, "#991B1B"), (b3, "#065F46")]:
+        for b in bars:
+            y = b.get_height()
+            ax.text(b.get_x() + b.get_width() / 2, y + 8, f"{y:.1f}s", ha="center", va="bottom", fontsize=9.0, fontweight="bold", color=col)
+    ax.annotate("19.3% faster (-78.2s / task) vs LLMLingua-2 GPU\nWins 74.6% (53/71) with deeper real token cut (-19.1% vs -15.1%)",
+                xy=(3 + w, tri_p60[3] + 34), xytext=(2.55, 535), ha="center", fontsize=8.6, fontweight="bold", color="#065F46",
+                bbox=dict(boxstyle="round,pad=0.32", fc="#ECFDF5", ec=C_PP6040, lw=1.2),
+                arrowprops=dict(arrowstyle="->", color=C_PP6040, lw=1.4, connectionstyle="arc3,rad=-0.22"))
+    _style_bar(ax, "Common-Success Intersection Latency (Raw ∩ LLMLingua-2 r=0.85 ∩ PromptPrism | 71 Shared Tasks)",
+               "Avg End-to-End Latency / Task (s)", tri_x, 600)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.07), ncol=3, fontsize=8.4, frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1")
+    plt.tight_layout()
+    fig.savefig(OUT_DIR / "tau2_equal_4_intersection_latency.png", dpi=300)
+    plt.close(fig)
+    print(f"[✓] Saved: {OUT_DIR / 'tau2_equal_4_intersection_latency.png'}")
+
+    # 5. tau2_ablation_pos_weights.png (Pass@1 + Real Token Reduction)
+    p80_s = dom_vals(df_d5, "任務成功率", "Adaptive 0.8/0.2") + [_parse_float(r_80["終端任務成功率"])]
+    unc_s = dom_vals(df_d5, "任務成功率", "uncalibrated_60_40") + [_parse_float(r_unc["終端任務成功率"])]
+    p80_r = dom_vals(df_d5, "全鏈路壓縮率", "Adaptive 0.8/0.2", use_abs=True) + [abs(_parse_float(r_80["全鏈路壓縮率"]))]
+    unc_r = dom_vals(df_d5, "全鏈路壓縮率", "uncalibrated_60_40", use_abs=True) + [abs(_parse_float(r_unc["全鏈路壓縮率"]))]
+
+    dom_short = ["Retail", "Airline", "Telecom", "Overall"]
+    C_UNC = "#EA7317"
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 5.2), dpi=300)
+
+    b1 = ax1.bar(x - w, p60_s, w, label=f"60/40 Calibrated [Default] ({p60_s[3]:.1f}%)", color=C_PP6040, ec="white", lw=0.8, zorder=3)
+    b2 = ax1.bar(x,     p80_s, w, label=f"80/20 Polarized ({p80_s[3]:.1f}%)", color=C_PP8020, ec="white", lw=0.8, zorder=3)
+    b3 = ax1.bar(x + w, unc_s, w, label=f"60/40 Uncalibrated ({unc_s[3]:.1f}%)", color=C_UNC, ec="white", lw=0.8, zorder=3)
+    ax1.axhline(raw_s[3], color=C_RAW, linestyle="--", lw=1.3, zorder=2, label=f"Raw Baseline ({raw_s[3]:.1f}%)")
+    for bars, col in [(b1, "#065F46"), (b2, "#1D4ED8"), (b3, "#B45309")]:
+        for b in bars:
+            y = b.get_height()
+            ax1.text(b.get_x() + b.get_width() / 2, y + 1.4, f"{y:.1f}%", ha="center", va="bottom", fontsize=8.4, fontweight="bold", color=col)
+    ax1.set_title("Ablation: POS Weights & Thresholds (Pass@1)", fontsize=11.5, fontweight="bold", color=C_DARK, pad=10)
+    ax1.set_ylabel("Task Success Rate (%)", fontsize=10.2, fontweight="bold", color=C_DARK)
+    ax1.set_xticks(x); ax1.set_xticklabels(dom_short, fontsize=9.8, fontweight="bold", color=C_DARK)
+    ax1.set_ylim(0, 108); ax1.axvline(2.5, color="#CBD5E1", linestyle="--", lw=1.0)
+    ax1.grid(axis="y", linestyle="--", lw=0.6, color=C_GRID, zorder=0)
+    ax1.spines["top"].set_visible(False); ax1.spines["right"].set_visible(False)
+    ax1.legend(loc="upper right", fontsize=8.2, frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1")
+
+    r1 = ax2.bar(x - w, p60_r, w, label=f"60/40 Calibrated [Default] (-{p60_r[3]:.1f}%)", color=C_PP6040, ec="white", lw=0.8, zorder=3)
+    r2 = ax2.bar(x,     p80_r, w, label=f"80/20 Polarized (-{p80_r[3]:.1f}%)", color=C_PP8020, ec="white", lw=0.8, zorder=3)
+    r3 = ax2.bar(x + w, unc_r, w, label=f"60/40 Uncalibrated (-{unc_r[3]:.1f}%)", color=C_UNC, ec="white", lw=0.8, zorder=3)
+    for bars, col, dx in [(r1, "#065F46", -0.03), (r2, "#1D4ED8", 0.03), (r3, "#B45309", 0.0)]:
+        for b in bars:
+            y = b.get_height()
+            ax2.text(b.get_x() + b.get_width() / 2 + dx, y + 1.0, f"-{y:.1f}%", ha="center", va="bottom", fontsize=7.6, fontweight="bold", color=col)
+    ax2.set_title("Ablation: Real Token Reduction (cl100k_base)", fontsize=11.5, fontweight="bold", color=C_DARK, pad=10)
+    ax2.set_ylabel("Real Token Reduction (%, cl100k_base)", fontsize=10.2, fontweight="bold", color=C_DARK)
+    ax2.set_xticks(x); ax2.set_xticklabels(dom_short, fontsize=9.8, fontweight="bold", color=C_DARK)
+    ax2.set_ylim(0, 70); ax2.axvline(2.5, color="#CBD5E1", linestyle="--", lw=1.0)
+    ax2.grid(axis="y", linestyle="--", lw=0.6, color=C_GRID, zorder=0)
+    ax2.spines["top"].set_visible(False); ax2.spines["right"].set_visible(False)
+    ax2.legend(loc="upper left", fontsize=8.2, frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1")
+
+    plt.tight_layout()
+    fig.savefig(OUT_DIR / "tau2_ablation_pos_weights.png", dpi=300)
+    plt.close(fig)
+    print(f"[✓] Saved: {OUT_DIR / 'tau2_ablation_pos_weights.png'}")
+
+
 def main():
     raw_pt, pp60_pt, pp80_pt, lingua_pts, domain_series, df_fail = load_sweep_metrics()
     plot_pareto_frontier(raw_pt, pp60_pt, pp80_pt, lingua_pts, domain_series)
     plot_latency_and_failure(raw_pt, pp60_pt, pp80_pt, lingua_pts, df_fail)
     plot_overhead_all_rates(lingua_pts)
+    plot_equal_and_ablation_figures()
 
 
 if __name__ == "__main__":
