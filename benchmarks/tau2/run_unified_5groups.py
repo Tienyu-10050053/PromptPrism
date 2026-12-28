@@ -1,10 +1,11 @@
 # PromptPrism τ²-bench 統一整合評測腳本 (benchmarks/tau2/run_unified_5groups.py)
-# 支援自由挑選執行 5 組實驗 (3 組主實驗 + 2 組 60/40 消融實驗)
+# 支援自由挑選執行 6 組實驗 (3 組主實驗 + 3 組消融實驗)
 #   1. raw                : 未壓縮基準 (Raw)
 #   2. llmlingua2         : 微軟語意剪枝 (LLMLingua-2)
-#   3. optimal_80_20      : 自適應壓縮 (Adaptive v3.0: POS=[1.0, 0.8, 0.2, 0.0], th=0.45/0.48)
+#   3. optimal_80_20      : 自適應壓縮 (Adaptive v3.1: POS=[1.0, 0.8, 0.2, 0.0], th=0.45/0.48)
 #   4. calibrated_60_40   : 消融組 A — 0.6/0.4 門檻連動 (POS=[1.0, 0.6, 0.4, 0.0], th=0.35/0.38)
 #   5. uncalibrated_60_40 : 消融組 B — 0.6/0.4 固定門檻 (POS=[1.0, 0.6, 0.4, 0.0], th=0.45/0.48)
+#   6. rule_only          : 消融組 C — 純規則無 ONNX (use_neural=False, calibrated_60_40)
 #
 # 使用範例：
 #   1) 直接執行 (依腳本內 DEFAULT_GROUPS_TO_RUN 執行)：
@@ -154,7 +155,22 @@ ALL_EXPERIMENT_GROUPS: dict[str, dict] = {
         "lam": 0.35,
         "token_threshold": 0.45,
         "clause_threshold": 0.48,
+        "use_neural": True,
         "export_csv_name": "ablation_60_40_uncalibrated.csv",
+    },
+    "rule_only": {
+        "index": 6,
+        "group_id": "rule_only",
+        "mode": "type_aware",
+        "category": "ablation",
+        "display_name": "消融: 純規則無 ONNX (rule_only)",
+        "profile_name": "calibrated_60_40",
+        "pos_weights": (1.00, 0.60, 0.40, 0.00),
+        "lam": 0.35,
+        "token_threshold": 0.35,
+        "clause_threshold": 0.38,
+        "use_neural": False,
+        "export_csv_name": "ablation_rule_only.csv",
     },
 }
 
@@ -164,6 +180,7 @@ GROUP_ORDER = [
     "optimal_80_20",
     "calibrated_60_40",
     "uncalibrated_60_40",
+    "rule_only",
 ]
 
 # ★ 若不加命令列參數直接按執行，將依此清單依序執行 (不需要跑的組別可直接註解掉)
@@ -729,25 +746,29 @@ def prepare_compressed_wiki(
         comp_text = res["compressed_prompt"]
         (policy_dir / f"policy_{domain}_raw.md").write_text(raw_wiki, encoding="utf-8")
         (policy_dir / f"policy_{domain}_{g_id}.md").write_text(comp_text, encoding="utf-8")
-        return comp_text, (1 - len(comp_text) / orig_len) * 100, time.perf_counter() - t0
+        orig_tok, _ = count_tokens(raw_wiki)
+        comp_tok, _ = count_tokens(comp_text)
+        ratio = (1.0 - comp_tok / max(orig_tok, 1)) * 100.0
+        return comp_text, ratio, time.perf_counter() - t0
 
     if mode == "type_aware":
         pw = group_cfg["pos_weights"]
+        use_neural = bool(group_cfg.get("use_neural", True))
         print(
-            f"[*] 正在執行自適應壓縮 (group={g_id} | POS={list(pw)} | "
+            f"[*] 正在執行自適應壓縮 (group={g_id} | use_neural={use_neural} | POS={list(pw)} | "
             f"th={group_cfg['token_threshold']}/{group_cfg['clause_threshold']})..."
         )
         res = compress_prompt_adaptive(
             raw_wiki,
             protection_mode="clause_anchor",
-            use_neural=True,
+            use_neural=use_neural,
             model_path=TAGGER_DIR,
             pos_weights=pw,
         )
         comp_text = res["compressed_prompt"]
         (policy_dir / f"policy_{domain}_raw.md").write_text(raw_wiki, encoding="utf-8")
         (policy_dir / f"policy_{domain}_{g_id}.md").write_text(comp_text, encoding="utf-8")
-        return comp_text, (1 - len(comp_text) / orig_len) * 100, time.perf_counter() - t0
+        return comp_text, float(res.get("token_reduction_rate", 0.0)), time.perf_counter() - t0
 
     return raw_wiki, 0.0, 0.0
 
@@ -778,7 +799,7 @@ def compress_dynamic_observation(raw_obs_str: str, group_cfg: dict) -> tuple[str
             res = compress_prompt_adaptive(
                 raw_obs_str,
                 protection_mode="clause_anchor",
-                use_neural=True,
+                use_neural=bool(group_cfg.get("use_neural", True)),
                 model_path=TAGGER_DIR,
                 pos_weights=group_cfg["pos_weights"],
             )
@@ -1437,7 +1458,7 @@ def resolve_selected_groups(raw_tokens: list[str]) -> list[str]:
                     selected.append(tok)
             else:
                 raise ValueError(
-                    f"無法辨識的組別選項: '{tok}'。可用編號 1~5、組別名稱 {GROUP_ORDER}，或 all / main3 / ablation2"
+                    f"無法辨識的組別選項: '{tok}'。可用編號 1~6、組別名稱 {GROUP_ORDER}，或 all / main3 / ablation2"
                 )
     return selected
 
@@ -1448,13 +1469,14 @@ def prompt_interactive_group_selection() -> list[str]:
     print("-" * 78)
     print("  [主實驗 3 組]")
     print("    1. raw                - 未壓縮基準 (Raw)")
-    print("    2. llmlingua2         - 微軟語意剪枝 (LLMLingua-2, rate=0.55)")
+    print("    2. llmlingua2         - 微軟語意剪枝 (LLMLingua-2)")
     print("    3. optimal_80_20      - 自適應壓縮 (Adaptive: POS 0.8/0.2, th 0.45/0.48)")
-    print("  [消融實驗 2 組]")
+    print("  [消融實驗 3 組]")
     print("    4. calibrated_60_40   - 消融 A: POS 0.6/0.4 門檻連動 (th 0.35/0.38)")
     print("    5. uncalibrated_60_40 - 消融 B: POS 0.6/0.4 固定門檻 (th 0.45/0.48)")
+    print("    6. rule_only          - 消融 C: 純規則無 ONNX (use_neural=False, calibrated_60_40)")
     print("-" * 78)
-    print("  快捷輸入: all (全部5組) | main3 (1~3主實驗) | ablation2 (4~5消融) | 直接按 Enter 跑預設清單")
+    print("  快捷輸入: all (全部6組) | main3 (1~3主實驗) | ablation2 (4~5消融) | 直接按 Enter 跑預設清單")
     print("=" * 78)
     user_in = input(">>> 請輸入欲執行的組別編號或名稱: ").strip()
     if not user_in:
