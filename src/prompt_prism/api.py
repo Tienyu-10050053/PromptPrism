@@ -31,6 +31,8 @@ class PrismResult:
     token_reduction_pct: float = 0.0
     tokenizer_name: str = "tiktoken:cl100k_base"
     neural_fallback_blocks: Optional[Dict[str, int]] = None
+    no_harm_reverted_blocks: int = 0
+    no_harm_reverted_full: bool = False
 
     @property
     def saved_chars(self) -> int:
@@ -118,6 +120,7 @@ class PromptPrism:
         protection_mode: str = "clause_anchor",
         pos_weights: Optional[Tuple[float, float, float, float]] = None,
         tokenizer: str = "cl100k_base",
+        no_harm_guard: bool = True,
     ) -> None:
         if profile not in _ac.PRUNING_PROFILES:
             valid = ", ".join(sorted(_ac.PRUNING_PROFILES.keys()))
@@ -128,6 +131,7 @@ class PromptPrism:
         self.protection_mode = protection_mode
         self.pos_weights = pos_weights
         self.tokenizer = tokenizer
+        self.no_harm_guard = no_harm_guard
 
     @overload
     def __call__(self, text: str, *, return_stats: Literal[False] = False) -> str: ...
@@ -168,6 +172,7 @@ class PromptPrism:
                 model_path=self.model_dir,
                 pos_weights=self.pos_weights,
                 tokenizer=self.tokenizer,
+                no_harm_guard=self.no_harm_guard,
             )
 
         if not return_stats:
@@ -188,6 +193,8 @@ class PromptPrism:
             token_reduction_pct=float(raw.get("token_reduction_rate", 0.0)),
             tokenizer_name=str(raw.get("tokenizer_name", "tiktoken:cl100k_base")),
             neural_fallback_blocks=dict(raw.get("neural_fallback_blocks", {})),
+            no_harm_reverted_blocks=int(raw.get("no_harm_reverted_blocks", 0)),
+            no_harm_reverted_full=bool(raw.get("no_harm_reverted_full", False)),
         )
 
     @overload

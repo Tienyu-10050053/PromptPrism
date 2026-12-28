@@ -163,6 +163,22 @@ def test_end_to_end_real_onnx_on_mixed_prompt():
     assert res.blocks["data_instances"] >= 1
 
 
+def test_no_harm_token_guard_prevents_inflation():
+    """Already-compact JSON / tight tables must never inflate real token counts."""
+    compact_json = '{"id":"A1","ok":true}'
+    res_json = prompt_prism.compress(compact_json, return_stats=True)
+    assert res_json.compressed_tokens <= res_json.origin_tokens
+    assert res_json.reduction_pct >= 0.0
+    assert res_json.text == compact_json
+    assert res_json.raw_stats["no_harm_reverted_blocks"] >= 1
+
+    # Also test a compact markdown pipe table that would otherwise bloat with ```csv fences
+    compact_table = "| id | val |\n|---|---|\n| 1 | 2 |\n"
+    res_tbl = prompt_prism.compress(compact_table, return_stats=True)
+    assert res_tbl.compressed_tokens <= res_tbl.origin_tokens
+    assert res_tbl.reduction_pct >= 0.0
+
+
 if __name__ == "__main__":
     for fn in [
         test_fix1_recover_single_quoted_python_schema_to_ts,
@@ -171,6 +187,7 @@ if __name__ == "__main__":
         test_fix2_char_salience_alignment_survives_precleaning,
         test_fix3_real_token_metrics_in_core_and_api,
         test_end_to_end_real_onnx_on_mixed_prompt,
+        test_no_harm_token_guard_prevents_inflation,
     ]:
         fn()
         print(f"[PASS] {fn.__name__}")

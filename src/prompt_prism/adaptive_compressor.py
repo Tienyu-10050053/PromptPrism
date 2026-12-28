@@ -17,9 +17,9 @@ import torch
 import yaml
 
 try:
-    from .token_counter import compute_token_stats
+    from .token_counter import compute_token_stats, count_tokens
 except ImportError:
-    from token_counter import compute_token_stats
+    from token_counter import compute_token_stats, count_tokens
 
 # 關閉 jieba 載入時的終端機雜訊
 jieba.setLogLevel(logging.WARNING)
@@ -35,6 +35,7 @@ COMPRESSOR_CHANGELOG: List[str] = [
     "4. [v3.1-Neural-Fallback] 接通 ONNX SCHEMA / DATA 非標準結構 Fallback 修復（支援單引號 Python dict/list、容錯 JSON 與寬鬆表格復原；無法解析者無損原樣保護）",
     "5. [v3.1-Exact-Salience-Alignment] 修正預清理刪空白／空行導致逐字 char_salience 退化為單一平均值之問題，確保全鏈路字元級顯著度 100% 精準對齊",
     "6. [v3.1-Token-Metrics] 全局壓縮率全面改採真實 Tokenizer (tiktoken / HuggingFace) Token 數計算，淘汰不具計費意義的 len() 字元壓縮率",
+    "7. [v3.1-No-Harm-Guard] 新增雙層零膨脹保護（區塊級 + 全域真實 Token 守門員），確保任何輸入壓縮後皆滿足 tokens(compressed) <= tokens(raw)，徹底杜絕負壓縮",
 ]
 
 # =====================================================================
@@ -1744,6 +1745,7 @@ def compress_prompt_adaptive(
     model_path: Optional[Union[str, Path]] = None,
     pos_weights: Optional[Tuple[float, float, float, float]] = None,
     tokenizer: str = "cl100k_base",
+    no_harm_guard: bool = True,
 ) -> Dict[str, Any]:
     active_weights = pos_weights or GLOBAL_POS_WEIGHTS
     tagger = NeuralBoundaryTagger.get_instance(model_path)
@@ -1771,6 +1773,26 @@ def compress_prompt_adaptive(
     narrative_count = 0
     code_count = 0
     narrative_saved_chars = 0
+    no_harm_reverted_blocks = 0
+
+    def _guard_block(
+        raw_chunk: str,
+        candidate: str,
+        bare_candidate: Optional[str] = None,
+    ) -> str:
+        nonlocal no_harm_reverted_blocks
+        if not no_harm_guard or candidate == raw_chunk:
+            return candidate
+        orig_tok, _ = count_tokens(raw_chunk, tokenizer=tokenizer)
+        cand_tok, _ = count_tokens(candidate, tokenizer=tokenizer)
+        if cand_tok < orig_tok:
+            return candidate
+        if bare_candidate is not None and "```" not in raw_chunk:
+            bare_tok, _ = count_tokens(bare_candidate, tokenizer=tokenizer)
+            if bare_tok < orig_tok:
+                return bare_candidate
+        no_harm_reverted_blocks += 1
+        return raw_chunk
 
     for b_type, content, parsed_obj in raw_blocks:
         if b_type == BlockType.CODE:
@@ -1780,7 +1802,8 @@ def compress_prompt_adaptive(
             schema_count += 1
             if parsed_obj is not None:
                 ts_sig = StructuralCompressors.schema_to_typescript(parsed_obj)
-                reconstructed_parts.append(f"\n```ts\n{ts_sig}\n```\n")
+                fenced = f"\n```ts\n{ts_sig}\n```\n"
+                reconstructed_parts.append(_guard_block(content, fenced, bare_candidate=ts_sig))
             else:
                 # ONNX-flagged unparseable schema: lossless verbatim protection
                 reconstructed_parts.append(content)
@@ -1789,7 +1812,8 @@ def compress_prompt_adaptive(
             if parsed_obj is not None:
                 compact_str = StructuralCompressors.data_to_csv_or_compact(parsed_obj)
                 fmt = "csv" if StructuralCompressors.is_flat_record_list(parsed_obj) else "json"
-                reconstructed_parts.append(f"\n```{fmt}\n{compact_str}\n```\n")
+                fenced = f"\n```{fmt}\n{compact_str}\n```\n"
+                reconstructed_parts.append(_guard_block(content, fenced, bare_candidate=compact_str))
             else:
                 # ONNX-flagged unparseable structured data: lossless verbatim protection
                 reconstructed_parts.append(content)
@@ -1801,16 +1825,23 @@ def compress_prompt_adaptive(
                 char_salience=parsed_obj if isinstance(parsed_obj, list) else None,
                 pos_weights=active_weights,
             )
-            narrative_saved_chars += max(0, len(content) - len(protected_text))
-            reconstructed_parts.append(protected_text)
+            guarded_text = _guard_block(content, protected_text)
+            narrative_saved_chars += max(0, len(content) - len(guarded_text))
+            reconstructed_parts.append(guarded_text)
 
     compressed_prompt = "".join(reconstructed_parts)
     compressed_prompt = re.sub(r"\n{3,}", "\n\n", compressed_prompt).strip()
 
+    tok_stats = compute_token_stats(text, compressed_prompt, tokenizer=tokenizer)
+    no_harm_reverted_full = False
+    if no_harm_guard and tok_stats["compressed_tokens"] > tok_stats["origin_tokens"]:
+        compressed_prompt = text
+        tok_stats = compute_token_stats(text, compressed_prompt, tokenizer=tokenizer)
+        no_harm_reverted_full = True
+
     duration_sec = time.perf_counter() - start_time
     origin_chars = len(text)
     comp_chars = len(compressed_prompt)
-    tok_stats = compute_token_stats(text, compressed_prompt, tokenizer=tokenizer)
     token_reduction_rate = tok_stats["token_reduction_rate"]
 
     return {
@@ -1841,6 +1872,8 @@ def compress_prompt_adaptive(
             "codes": code_count,
         },
         "neural_fallback_blocks": fallback_stats,
+        "no_harm_reverted_blocks": no_harm_reverted_blocks,
+        "no_harm_reverted_full": no_harm_reverted_full,
     }
 
 
@@ -1870,6 +1903,12 @@ def print_adaptive_compression_stats(stats: Dict[str, Any]) -> None:
             f"Data復原={fb.get('data_recovered', 0)}, "
             f"Schema無損保護={fb.get('schema_protected_raw', 0)}, "
             f"Data無損保護={fb.get('data_protected_raw', 0)}"
+        )
+    reverted_blocks = stats.get("no_harm_reverted_blocks", 0)
+    reverted_full = stats.get("no_harm_reverted_full", False)
+    if reverted_blocks or reverted_full:
+        print(
+            f"零膨脹保護觸發   : 區塊回退={reverted_blocks}, 全文回退={reverted_full}"
         )
     print(f"前置演算法耗時   : {stats.get('compression_time_sec', 0.0) * 1000:.2f} ms")
     print(

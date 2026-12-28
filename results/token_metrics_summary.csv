@@ -1,9 +1,9 @@
 category,name,origin_tokens_cl100k,compressed_tokens_cl100k,token_reduction_cl100k_pct,origin_tokens_o200k,compressed_tokens_o200k,token_reduction_o200k_pct,elapsed_ms
-tau2_policy,policy_retail,1401,1215,13.28,1402,1214,13.41,1070.54
-tau2_policy,policy_airline,1622,1341,17.32,1615,1335,17.34,1414.75
-tau2_policy,policy_telecom,5210,4595,11.8,5160,4534,12.13,4160.91
-sample_doc,1-5開會通知.odt,276,198,28.26,200,137,31.5,227.97
-sample_doc,CPython與NL2Bash_真實標準庫原始碼與工單.txt,1323,1281,3.17,1332,1292,3.0,287.92
-sample_doc,ToolBench_真實API契約與調度基準.txt,1545,1042,32.56,1415,919,35.05,520.97
-sample_doc,WikiSQL_真實百科資料表.xlsx,735,769,-4.63,736,770,-4.62,19.92
-sample_doc,全國法規資料庫_民法與刑法實務條文.docx,3721,2850,23.41,2602,1935,25.63,2646.7
+tau2_policy,policy_retail,1401,1213,13.42,1402,1212,13.55,1173.6
+tau2_policy,policy_airline,1622,1341,17.32,1615,1335,17.34,1287.51
+tau2_policy,policy_telecom,5210,4595,11.8,5160,4534,12.13,4023.39
+sample_doc,1-5開會通知.odt,276,198,28.26,200,137,31.5,208.37
+sample_doc,CPython與NL2Bash_真實標準庫原始碼與工單.txt,1323,1281,3.17,1332,1292,3.0,266.18
+sample_doc,ToolBench_真實API契約與調度基準.txt,1545,1042,32.56,1415,919,35.05,370.68
+sample_doc,WikiSQL_真實百科資料表.xlsx,735,734,0.14,736,735,0.14,14.74
+sample_doc,全國法規資料庫_民法與刑法實務條文.docx,3721,2850,23.41,2602,1935,25.63,2259.93
