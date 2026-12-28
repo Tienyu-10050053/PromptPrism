@@ -143,14 +143,67 @@ bash scripts/setup_ollama_model.sh      # add --gpu 0 on mixed-generation multi-
 
 ```text
 PromptPrism/
-├── src/prompt_prism/    # Core v3.1 compressor, API, real token counter & loaders
-├── models/              # Pretrained CPU ONNX Int8 boundary tagger (~97.7 MB, Git LFS)
-├── benchmarks/          # Quickstart demo, token evaluator, τ²-bench & ONNX benchmark harnesses
-├── training/            # Curated 12,294-sample bilingual pools & BERT -> ONNX Int8 pipeline
-├── results/             # Publication figures (300 DPI) & tracked CSV summaries / statistical audits
-├── scripts/             # One-command Conda/Mamba & Ollama setup scripts (Linux / WSL2 / DGX)
-├── tests/               # Automated v3.1 unit tests (ONNX fallback, salience alignment, token metrics)
-└── docs/                # Detailed benchmarks, deployment guide & dataset provenance (EN / zh-TW)
+├── src/
+│   └── prompt_prism/
+│       ├── api.py                   # High-level 1-line API (compress / PromptPrism / CLI)
+│       ├── adaptive_compressor.py   # Core v3.1 structure-aware adaptive compressor (w/ ONNX fallback & exact salience alignment)
+│       ├── token_counter.py         # Real LLM tokenizer token-counting metrics (tiktoken / HF)
+│       ├── llmlingua_baseline.py    # LLMLingua-2 comparison wrapper
+│       ├── doc_loader.py            # Multi-format document extractor (PDF/DOCX/ODT/XLSX/TXT)
+│       └── ollama_client.py         # Ollama streaming client & latency/token stats
+├── training/
+│   ├── tagger/
+│   │   ├── data/                    # Curated 4-modality bilingual training pools (*.jsonl, 12,294 samples)
+│   │   ├── 1_collect_raw_pools.py   # Raw 4-modality pool collection
+│   │   ├── 2_build_dataset.py       # BIO sequence labeling dataset builder
+│   │   ├── 3_train.py               # BERT-base-chinese token classifier training
+│   │   ├── 4_inference_test.py      # CPU PyTorch boundary inference sanity check
+│   │   └── 5_export_onnx.py         # FP32 ONNX export + Dynamic Int8 quantization
+│   └── data_prep/                   # Bilingual real-world corpus builders (WikiSQL / ToolBench / Law / Code)
+├── benchmarks/
+│   ├── quickstart_demo.py           # Zero-dependency quickstart demo
+│   ├── evaluate_token_metrics.py    # Real tokenizer (cl100k / o200k) reduction evaluator
+│   ├── sample_docs/                 # Multi-format sample benchmark documents (DOCX/ODT/XLSX/TXT)
+│   ├── tau2/
+│   │   ├── run_unified_5groups.py                  # Unified 5-group τ²-bench harness (real token reduction)
+│   │   ├── run_llmlingua2_rate_sweep.py            # Multi-rate LLMLingua-2 sweep harness (0.90 -> 0.20)
+│   │   ├── statistical_significance.py             # Paired McNemar, 10,000x Bootstrap 95% CI & Wilcoxon latency tests
+│   │   ├── audit_real_tokens_from_trajectories.py  # Offline real-tokenizer audit on saved trajectories
+│   │   ├── plot_tau2_charts.py                     # 300 DPI main & ablation bar chart generator
+│   │   ├── plot_rate_sweep_charts.py               # 300 DPI publication figure generator (all 8 figures)
+│   │   └── analyze_success_metrics.py
+│   └── onnx_tagger/
+│       ├── compare_code_onnx.py     # HumanEval + MBPP benchmark
+│       ├── compare_schema_onnx.py   # Berkeley BFCL benchmark
+│       ├── compare_data_onnx.py     # Stanford WTQ benchmark
+│       ├── compare_narrative_onnx.py# MeetingBank + VCSUM benchmark
+│       └── plot_onnx_benchmarks.py
+├── models/
+│   └── prompt_boundary_tagger/      # Pretrained ONNX Int8 weights (tracked via Git LFS)
+├── results/
+│   ├── figures/                     # Publication-grade 300 DPI benchmark figures
+│   ├── token_metrics_summary.csv    # Real tokenizer (cl100k / o200k) reduction summary on policies & docs
+│   ├── tau2_qwen27b_iq4/            # τ²-bench summaries, rate calibration (0.79–0.85), policy snapshots, real-token audit & stats
+│   └── onnx_tagger/                 # ONNX tagger summary CSVs
+├── scripts/
+│   ├── setup_env.sh                 # One-command Conda setup (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
+│   └── setup_ollama_model.sh        # One-command Ollama + GGUF download + qwen27b-iq4 model builder
+├── configs/
+│   └── modelfiles/
+│       └── Modelfile_qwen27b_iq4    # Version-controlled Ollama Modelfile (num_ctx 16384, temp 0)
+├── tests/
+│   └── test_v31_fixes.py            # Automated unit tests (ONNX fallback, salience alignment, token metrics)
+├── docs/
+│   ├── benchmarks.md                # Full experimental results, ablation, failure breakdown & stats (EN)
+│   ├── benchmarks_zh-TW.md          # Full experimental results, ablation, failure breakdown & stats (zh-TW)
+│   ├── data_sources.md              # Dataset & benchmark provenance notes (EN)
+│   ├── data_sources_zh-TW.md        # Dataset & benchmark provenance notes (zh-TW)
+│   ├── ollama_setup.md              # Unified Linux / WSL2 / DGX LLM deployment guide (EN)
+│   └── ollama_setup_zh-TW.md        # Unified Linux / WSL2 / DGX LLM deployment guide (zh-TW)
+├── environment.yml                  # Portable Conda base environment (Linux / WSL2 / DGX)
+├── pyproject.toml
+├── requirements.txt
+└── LICENSE
 ```
 
 ---

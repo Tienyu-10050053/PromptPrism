@@ -143,14 +143,67 @@ bash scripts/setup_ollama_model.sh      # 跨代多卡工作站請加 --gpu 0
 
 ```text
 PromptPrism/
-├── src/prompt_prism/    # 核心 v3.1 壓縮引擎、高階 API、真實 Token 計數與文件載入器
-├── models/              # 預訓練純 CPU ONNX Int8 邊界標註模型（~97.7 MB，Git LFS）
-├── benchmarks/          # 快速體驗、真實 Token 評測、τ²-bench 與 ONNX 評測腳本
-├── training/            # 12,294 筆雙語精選訓練池與 BERT -> ONNX Int8 訓練匯出管線
-├── results/             # 300 DPI 正式實驗圖表、CSV 報表與統計顯著性稽核結果
-├── scripts/             # 一鍵 Conda/Mamba 與 Ollama 建置腳本（Linux / WSL2 / DGX）
-├── tests/               # v3.1 自動化單元測試（ONNX Fallback、顯著度對齊、Token 計數）
-└── docs/                # 完整實驗數據、部署指南與資料來源說明（中英雙語）
+├── src/
+│   └── prompt_prism/
+│       ├── api.py                   # 極簡高階介面 (compress / PromptPrism / CLI)
+│       ├── adaptive_compressor.py   # 核心 v3.1 結構感知自適應壓縮器（含 ONNX Fallback 與逐字顯著度精準對齊）
+│       ├── token_counter.py         # 真實 LLM Tokenizer 計數模組 (tiktoken / HuggingFace)
+│       ├── llmlingua_baseline.py    # LLMLingua-2 對照封裝模組
+│       ├── doc_loader.py            # 多格式文件解析器 (PDF/DOCX/ODT/XLSX/TXT)
+│       └── ollama_client.py         # Ollama 串流客戶端與效能統計
+├── training/
+│   ├── tagger/
+│   │   ├── data/                    # 四大模態精選雙語訓練池 (*.jsonl, 共 12,294 筆)
+│   │   ├── 1_collect_raw_pools.py   # 四大模態原始特徵池收集
+│   │   ├── 2_build_dataset.py       # BIO 序列標註資料集建構
+│   │   ├── 3_train.py               # BERT-base-chinese Token 分類微調
+│   │   ├── 4_inference_test.py      # CPU 切分效果驗證
+│   │   └── 5_export_onnx.py         # FP32 ONNX 匯出與動態 Int8 量化
+│   └── data_prep/                   # 雙語真實語料前處理腳本 (WikiSQL / ToolBench / 法規 / 程式碼)
+├── benchmarks/
+│   ├── quickstart_demo.py           # 獨立快速體驗腳本
+│   ├── evaluate_token_metrics.py    # 真實 Tokenizer (cl100k / o200k) 節省率評測腳本
+│   ├── sample_docs/                 # 多格式基準測試樣本文件 (DOCX/ODT/XLSX/TXT)
+│   ├── tau2/
+│   │   ├── run_unified_5groups.py                  # τ²-bench 五組統一評測腳本（全面採真實 Token 壓縮率）
+│   │   ├── run_llmlingua2_rate_sweep.py            # LLMLingua-2 多壓縮率掃描腳本 (0.90 -> 0.20)
+│   │   ├── statistical_significance.py             # 配對 McNemar、10,000× Bootstrap 95% CI 與 Wilcoxon 延遲檢定
+│   │   ├── audit_real_tokens_from_trajectories.py  # 歷史軌跡離線真實 Tokenizer 精算腳本
+│   │   ├── plot_tau2_charts.py                     # 300 DPI 主實驗與消融圖表生成
+│   │   ├── plot_rate_sweep_charts.py               # 300 DPI 正式實驗圖表生成（全部 8 張圖）
+│   │   └── analyze_success_metrics.py
+│   └── onnx_tagger/
+│       ├── compare_code_onnx.py     # HumanEval + MBPP 評測
+│       ├── compare_schema_onnx.py   # Berkeley BFCL 評測
+│       ├── compare_data_onnx.py     # Stanford WTQ 評測
+│       ├── compare_narrative_onnx.py# MeetingBank + VCSUM 評測
+│       └── plot_onnx_benchmarks.py
+├── models/
+│   └── prompt_boundary_tagger/      # 預訓練 ONNX Int8 推論權重（由 Git LFS 追蹤）
+├── results/
+│   ├── figures/                     # 300 DPI 正式實驗圖表
+│   ├── token_metrics_summary.csv    # 靜態政策與樣本文件之真實 Token (cl100k / o200k) 節省率報表
+│   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要、倍率校準 (0.79–0.85)、政策快照、真實 Token 與統計檢定報表
+│   └── onnx_tagger/                 # ONNX 標註器摘要 CSV
+├── scripts/
+│   ├── setup_env.sh                 # 一鍵 Conda 環境建置腳本 (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
+│   └── setup_ollama_model.sh        # 一鍵安裝 Ollama、下載 GGUF 與建立 qwen27b-iq4 模型
+├── configs/
+│   └── modelfiles/
+│       └── Modelfile_qwen27b_iq4    # 版控 Ollama Modelfile (num_ctx 16384, temperature 0)
+├── tests/
+│   └── test_v31_fixes.py            # 自動化單元測試 (ONNX Fallback、顯著度對齊、真實 Token 計數)
+├── docs/
+│   ├── benchmarks.md                # 完整實驗數據、消融、失敗診斷與統計檢定 (EN)
+│   ├── benchmarks_zh-TW.md          # 完整實驗數據、消融、失敗診斷與統計檢定 (繁體中文)
+│   ├── data_sources.md              # 資料集與評測基準來源紀錄 (EN)
+│   ├── data_sources_zh-TW.md        # 資料集與評測基準來源紀錄 (繁體中文)
+│   ├── ollama_setup.md              # 統一 Linux / WSL2 / DGX 本地模型部署指南 (EN)
+│   └── ollama_setup_zh-TW.md        # 統一 Linux / WSL2 / DGX 本地模型部署指南 (繁體中文)
+├── environment.yml                  # 跨架構通用 Conda 基礎環境檔 (Linux / WSL2 / DGX)
+├── pyproject.toml
+├── requirements.txt
+└── LICENSE
 ```
 
 ---
