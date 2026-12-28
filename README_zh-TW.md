@@ -38,7 +38,7 @@
    - **`CODE`**：**100% 無損完整保留**（保護 AST 語法、縮排階層與識別碼）。
    - **`SCHEMA`**：將冗長 JSON / YAML Schema 無損轉換為精簡 **TypeScript DSL** 介面簽章。
    - **`DATA_INSTANCE`**：一階正規化（1NF）同構紀錄陣列自動轉為扁平 **CSV 矩陣**；巢狀物件輸出標準最小化緊湊 JSON。
-   - **`NARRATIVE`**：結合四級詞性先驗權重與神經顯著度進行字句級剪枝：
+   - **`NARRATIVE`**：結合四級詞性先驗權重與**結構邊界顯著度**（$S_{\text{neural}} = 1 - P(O)$）進行字句級剪枝：
      $$I = \lambda \cdot S_{\text{neural}} + (1 - \lambda) \cdot w_{\text{POS}}$$
      預設組態 `calibrated_60_40`（0.6/0.4 門檻連動）採用 $\lambda = 0.35$、$w_{\text{POS}} = (1.00, 0.60, 0.40, 0.00)$、廢字門檻 $= 0.35$、廢句門檻 $= 0.38$。
 
@@ -48,9 +48,9 @@ flowchart LR
     R -- "是 (規則快路徑)" --> D["DATA_INSTANCE\n1NF -> CSV / 緊湊 JSON"]
     R -- "否 (神經慢路徑)" --> T["ONNX Int8 邊界標註器\n(純 CPU, 0 MB VRAM)"]
     T --> C["CODE\n100% 無損保留"]
-    T --> S["SCHEMA\nJSON Schema -> TypeScript DSL"]
+    T --> S["SCHEMA\nJSON Schema -> TypeScript DSL\n(含神經 Fallback 容錯保護)"]
     T --> D
-    T --> N["NARRATIVE\n詞性先驗 + 神經顯著度剪枝"]
+    T --> N["NARRATIVE\n詞性先驗 + 結構顯著度剪枝"]
     C --> O["結構重組精簡 Prompt"]
     S --> O
     D --> O
@@ -65,7 +65,7 @@ flowchart LR
 
 ### 1. ONNX Int8 邊界分類器：訓練語料與四大模態隔離評測（3,700 題）
 
-純 CPU ONNX Int8 邊界標註器（微調 `bert-base-chinese` BIO Token 分類模型）由 **12,500 筆真實開源雙語語料** 訓練而成：
+純 CPU ONNX Int8 邊界標註器（微調 `bert-base-chinese` BIO Token 分類模型）由 **約 12,500 筆真實開源雙語語料** 訓練而成（去重後共 `12,294` 筆精選池已直接收錄於 [`training/tagger/data/`](training/tagger/data/)）：
 
 | 模態類別 | 訓練樣本數 | 公開資料來源 | 中英比例 (ZH : EN) |
 | :--- | :---: | :--- | :---: |
@@ -144,8 +144,8 @@ flowchart LR
 
 | 領域 / 統計範圍 | PromptPrism（`calibrated_60_40`, 純 CPU） | LLMLingua-2（GPU） | LLMLingua-2（CPU） | 路徑與速度倍率 |
 | :--- | :---: | :---: | :---: | :--- |
-| **電商（`task01–49`）** | 中位數 `0.004 秒` / 平均 `0.004 秒` | — | — | 政策快取後 100% 走 JSON 快路徑 |
-| **航空（`task01–49`）** | 中位數 `0.004 秒` / 平均 `1.035 秒` | — | — | 快路徑與慢路徑約各半 |
+| **電商（`task01–49`）** | 中位數 `< 0.01 秒` / 平均 `< 0.01 秒` | — | — | 政策快取後 100% 走 JSON 快路徑 |
+| **航空（`task01–49`）** | 中位數 `< 0.01 秒` / 平均 `1.04 秒` | — | — | 快路徑與慢路徑約各半 |
 | **電信（`task01–49`, 100% ONNX）** | **中位數 `0.463 秒` / 平均 `0.695 秒`** | 中位數 `1.731 秒` / 平均 `1.943 秒` | 中位數 `5.684 秒` / 平均 `6.645 秒` | **中位數比 GPU 快 3.7×、比 CPU 快 12.3×** |
 | **電信（全 50 題含靜態手冊）** | **總計 `45.31 秒`（中位數 `0.464 秒`）** | 總計 `97.16 秒`（中位數 `1.732 秒`） | 總計 `342.12 秒`（中位數 `5.845 秒`） | **總計比 GPU 快 2.1×、比 CPU 快 7.6×** |
 
@@ -209,6 +209,37 @@ flowchart LR
 
 ---
 
+### 6. 真實 Tokenizer 節省率與配對統計顯著性檢定（v3.1 嚴謹驗證）
+
+考量 LLM 計費與 KV Cache 皆以 **真實 BPE Token** 而非字元數（`len()`）計算，我們針對已保存之 **150 題 τ²-bench 真實軌跡** 執行離線真實 Tokenizer 精算（`tiktoken:cl100k_base` 與 `o200k_base`，完整數據見 [`results/tau2_qwen27b_iq4/tau2_real_token_audit.csv`](results/tau2_qwen27b_iq4/tau2_real_token_audit.csv)）：
+
+| 領域（150 題成對全鏈路） | 字元削減 (`len()`) | **真實 Token 削減 (`cl100k`)** | **真實 Token 削減 (`o200k`)** | 動態 JSON 工具輸出 Token 削減 (`cl100k`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **電商 Retail**（50 題） | `-22.84%` | **`-29.81%`** | **`-29.11%`** | **`-37.37%`** |
+| **航空 Airline**（50 題） | `-15.10%` | **`-21.16%`** | **`-20.78%`** | **`-24.47%`** |
+| **電信 Telecom**（50 題） | `-7.95%` | **`-10.63%`** | **`-10.89%`** | `-1.46%` *(高密度保守保護)* |
+| **全域 150 題平均** | `-14.14%` | **`-19.48%`** | **`-19.29%`** | **`-28.77%`** |
+
+在 **71 題共同成功交集**（直接對送入 LLM 之實際 `messages` 計數）上，PromptPrism 將 `System + Tool` 真實 Token 削減 **`-19.08%`**（`3,457.2` vs. Raw `4,272.5`，領先對等倍率 LLMLingua-2 `r=0.85` 的 `-15.10%` 近 4 個百分點），並將**多輪累積總輸入 Token（無快取帳單）**降低 **`-9.47%`**（`41,323.4` vs. `45,646.1`，優於 LLMLingua-2 的 `-6.85%`）。
+
+#### 配對統計顯著性檢定（N = 150 題：McNemar 精確檢定、10,000× Bootstrap 95% CI 與 Wilcoxon 延遲檢定）
+
+完整 14 組檢定報表（含 `0.84 / 0.82 / 0.80 / 0.79` 精細校準倍率）見 [`results/tau2_qwen27b_iq4/statistical_significance.csv`](results/tau2_qwen27b_iq4/statistical_significance.csv)：
+
+| 對照組別 vs. PromptPrism（`calibrated_60_40`, `65.3%`） | 對照 Pass@1 (95% CI) | ΔPass@1 (95% CI) | McNemar 精確 $p$ | 共同成功題延遲差（Wilcoxon $p$） |
+| :--- | :---: | :---: | :---: | :---: |
+| **Raw（未壓縮原版）** | `61.3% [53.3, 68.7]` | `+4.0% [-2.7, +10.7]` | `0.3269` *(無顯著退化)* | `+4.8% (n=82, p=0.4751, n.s.)` |
+| **PromptPrism（`optimal_80_20`）** | `62.7% [54.7, 70.0]` | `+2.7% [-1.3, +6.7]` | `0.3438` *(統計等價)* | `+5.6% (n=91, p=0.1013, n.s.)` |
+| **消融組（`uncalibrated_60_40`）** | `43.3% [35.3, 51.3]` | **`+22.0% [+13.3, +30.7]`** | **`6e-6 (***)`** | `-4.8% (n=55, p=0.5188)` |
+| **LLMLingua-2 `r=0.85`（對等基準）** | `62.7% [54.7, 70.0]` | `+2.7% [-4.7, +10.0]` | `0.6076` *(n.s.)* | **`-18.4% (n=79, p=6e-6 ***)`** |
+| **LLMLingua-2 `r=0.82`** | `52.7% [44.7, 60.7]` | **`+12.7% [+5.3, +20.7]`** | **`0.0026 (**)`** | `-8.5% (n=70, p=0.0959)` |
+| **LLMLingua-2 `r=0.75`** | `49.3% [41.3, 57.3]` | **`+16.0% [+8.7, +23.3]`** | **`7e-5 (***)`** | **`-15.9% (n=68, p=0.0131 *)`** |
+| **LLMLingua-2 `r=0.55 → 0.20`** | `35.3% → 19.3%` | **`+30.0% → +46.0%`** | **`< 1e-6 (***)`** | **`-20.6% (p < 0.05)`** |
+
+- **統計結論**：相較 **Raw**，PromptPrism 正式證明 Pass@1 **無顯著退化（Non-inferiority，95% CI 下界 `-2.7%`）** 且端到端延遲**無顯著變慢（$p = 0.4751$）**；相較 **LLMLingua-2**，於對等壓縮率（`r=0.85`）達成**極顯著延遲領先（`-18.4%`，$p = 6 \times 10^{-6}$）**，並於所有 $r \le 0.82$ 倍率取得**統計顯著之 Pass@1 全面壓制（$p < 0.01$ 至 $p < 10^{-6}$）**。
+
+---
+
 ## 目錄結構
 
 ```text
@@ -235,10 +266,12 @@ PromptPrism/
 │   ├── evaluate_token_metrics.py    # 字元 vs. 真實 Tokenizer (cl100k / o200k) 節省率評測腳本
 │   ├── sample_docs/                 # 多格式基準測試樣本文件 (DOCX/ODT/XLSX/TXT)
 │   ├── tau2/
-│   │   ├── run_unified_5groups.py       # τ²-bench 五組統一評測腳本
-│   │   ├── run_llmlingua2_rate_sweep.py # LLMLingua-2 多壓縮率掃描腳本 (0.90 -> 0.20)
-│   │   ├── plot_tau2_charts.py          # 300 DPI 主實驗與消融圖表生成
-│   │   ├── plot_rate_sweep_charts.py    # 300 DPI 10 組 Pareto / 失敗診斷 / 開銷圖表生成
+│   │   ├── run_unified_5groups.py                  # τ²-bench 五組統一評測腳本（原生紀錄字元與真實 Token）
+│   │   ├── run_llmlingua2_rate_sweep.py            # LLMLingua-2 多壓縮率掃描腳本 (0.90 -> 0.20)
+│   │   ├── statistical_significance.py             # 配對 McNemar、10,000× Bootstrap 95% CI 與 Wilcoxon 延遲檢定
+│   │   ├── audit_real_tokens_from_trajectories.py  # 歷史軌跡離線真實 Tokenizer 精算腳本
+│   │   ├── plot_tau2_charts.py                     # 300 DPI 主實驗與消融圖表生成
+│   │   ├── plot_rate_sweep_charts.py               # 300 DPI 10 組 Pareto / 失敗診斷 / 開銷圖表生成
 │   │   └── analyze_success_metrics.py
 │   └── onnx_tagger/
 │       ├── compare_code_onnx.py     # HumanEval + MBPP 評測
@@ -250,7 +283,8 @@ PromptPrism/
 │   └── prompt_boundary_tagger/      # 預訓練 ONNX Int8 推論權重（由 Git LFS 追蹤）
 ├── results/
 │   ├── figures/                     # 300 DPI 正式實驗圖表
-│   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要 CSV、精細倍率校準 (0.79–0.85)、政策快照與報告
+│   ├── token_metrics_summary.csv    # 靜態政策與樣本文件之字元 vs. 真實 Token (cl100k / o200k) 報表
+│   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要、倍率校準 (0.79–0.85)、政策快照、真實 Token 與統計檢定報表
 │   └── onnx_tagger/                 # ONNX 標註器摘要 CSV
 ├── scripts/
 │   ├── setup_env.sh                 # 一鍵 Conda 環境建置腳本 (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
@@ -261,7 +295,8 @@ PromptPrism/
 ├── tests/
 │   └── test_v31_fixes.py            # 自動化單元測試 (ONNX Fallback、顯著度對齊、真實 Token 計數)
 ├── docs/
-│   ├── data_sources.md              # 資料集與評測基準來源紀錄
+│   ├── data_sources.md              # 資料集與評測基準來源紀錄 (EN)
+│   ├── data_sources_zh-TW.md        # 資料集與評測基準來源紀錄 (繁體中文)
 │   ├── ollama_setup.md              # 統一 Linux / WSL2 / DGX 本地模型部署指南 (EN)
 │   └── ollama_setup_zh-TW.md        # 統一 Linux / WSL2 / DGX 本地模型部署指南 (繁體中文)
 ├── environment.yml                  # 跨架構通用 Conda 基礎環境檔 (Linux / WSL2 / DGX)
@@ -334,9 +369,9 @@ bash scripts/setup_ollama_model.sh --gpu 0
 
 手動逐行指令、量化版本（`iq4`/`iq3`/`iq2`）與 GPU 監控方式（`watch -n 1 nvidia-smi` / `nvtop`）請見 [`docs/ollama_setup_zh-TW.md`](docs/ollama_setup_zh-TW.md)。
 
-### 2. 預訓練 ONNX 模型權重（Git LFS）
+### 步驟 4. 預訓練 ONNX 模型權重（Git LFS）
 
-`models/prompt_boundary_tagger/model_int8.onnx`（約 97.7 MB）已透過 **Git LFS** 納入追蹤，clone 後即可直接推論：
+`models/prompt_boundary_tagger/model_int8.onnx`（約 97.7 MB）已透過 **Git LFS** 納入追蹤，**執行 `scripts/setup_env.sh` 時會自動拉取**。若為手動 clone 而未執行安裝腳本：
 
 ```bash
 git lfs install
@@ -403,15 +438,29 @@ python benchmarks/quickstart_demo.py
 
 ---
 
-## 重現評測與訓練
+## 重現評測、驗證與訓練
 
-### τ²-bench 五組統一評測
-
-1. 於同一 Anaconda 環境安裝 [sierra-research/tau2-bench](https://github.com/sierra-research/tau2-bench)。
-2. 建立自訂評測模型 `qwen27b-iq4:latest`（`num_ctx 16384`、`temperature 0`）並啟動本地 Ollama 服務（預設 `http://localhost:11434`），完整 GGUF 下載、`Modelfile` 與 Windows／WSL2 跨系統連線設定請見 [`docs/ollama_setup_zh-TW.md`](docs/ollama_setup_zh-TW.md)。
-3. 執行評測腳本：
+### 1. 單元測試與真實 Token 節省率驗證
 
 ```bash
+conda activate PromptPrism
+
+# 驗證 v3.1 ONNX SCHEMA/DATA Fallback、char_salience 精準對齊與真實 Token 計數
+python tests/test_v31_fixes.py
+
+# 評估三領域靜態政策與多格式樣本之字元 vs. 真實 Token (cl100k / o200k) 削減率
+python benchmarks/evaluate_token_metrics.py
+```
+
+### 2. τ²-bench 五組統一評測與全倍率掃描
+
+1. 透過 `bash scripts/setup_env.sh --with-tau2` 與 `bash scripts/setup_ollama_model.sh`（跨代多卡工作站加 `--gpu 0`）完成環境與 `qwen27b-iq4:latest` 模型建置，詳見 [`docs/ollama_setup_zh-TW.md`](docs/ollama_setup_zh-TW.md)。
+2. 執行 1 題端到端冒煙測試或完整評測腳本：
+
+```bash
+# 快速 1 題端到端冒煙測試（確認 PromptPrism ↔ tau2-bench ↔ Ollama 完整打通）
+python benchmarks/tau2/run_unified_5groups.py --groups calibrated_60_40 --domains retail --tasks 1 --model qwen27b-iq4:latest
+
 # 執行主實驗 3 組 (raw, llmlingua2, optimal_80_20)
 python benchmarks/tau2/run_unified_5groups.py --groups main3 --model qwen27b-iq4:latest
 
@@ -428,10 +477,11 @@ python benchmarks/tau2/run_llmlingua2_rate_sweep.py --model qwen27b-iq4:latest
 python benchmarks/tau2/plot_rate_sweep_charts.py
 ```
 
-### 訓練與匯出 ONNX 邊界標註器
+### 3. 訓練與匯出 ONNX 邊界標註器
+
+四大模態精選雙語訓練池（共 `12,294` 筆）已直接收錄於 [`training/tagger/data/`](training/tagger/data/)，clone 後可直接從第 2 步開跑（僅在需從外部原始語料重新蒐集時執行 `1_collect_raw_pools.py`）：
 
 ```bash
-python training/tagger/1_collect_raw_pools.py
 python training/tagger/2_build_dataset.py
 python training/tagger/3_train.py
 python training/tagger/5_export_onnx.py

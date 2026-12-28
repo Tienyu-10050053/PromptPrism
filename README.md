@@ -38,7 +38,7 @@ While general-purpose token-pruning compressors such as **LLMLingua-2** are mode
    - **`CODE`** → **100% lossless preservation** (protects AST syntax, indentation, and identifiers).
    - **`SCHEMA`** → Losslessly transformed from verbose JSON/YAML Schema into compact **TypeScript DSL** interface signatures.
    - **`DATA_INSTANCE`** → Flat 1NF homogeneous record lists are converted into compact **CSV** matrices; nested JSON payloads are serialized as minimal valid JSON.
-   - **`NARRATIVE`** → Pruned using a four-tier POS prior fused with neural salience:
+   - **`NARRATIVE`** → Pruned using a four-tier POS prior fused with **structural boundary salience** ($S_{\text{neural}} = 1 - P(O)$):
      $$I = \lambda \cdot S_{\text{neural}} + (1 - \lambda) \cdot w_{\text{POS}}$$
      Default profile `calibrated_60_40` (threshold-coupled 60/40) uses $\lambda = 0.35$, $w_{\text{POS}} = (1.00, 0.60, 0.40, 0.00)$, token threshold $= 0.35$, and clause threshold $= 0.38$.
 
@@ -48,9 +48,9 @@ flowchart LR
     R -- "Yes (Fast-Path)" --> D["DATA_INSTANCE\n1NF -> CSV / Compact JSON"]
     R -- "No (Slow-Path)" --> T["ONNX Int8 Boundary Tagger\n(Pure CPU, 0 MB VRAM)"]
     T --> C["CODE\n100% Lossless Preservation"]
-    T --> S["SCHEMA\nJSON Schema -> TypeScript DSL"]
+    T --> S["SCHEMA\nJSON Schema -> TypeScript DSL\n(w/ Neural Fallback Protection)"]
     T --> D
-    T --> N["NARRATIVE\nPOS Prior + Neural Salience Pruning"]
+    T --> N["NARRATIVE\nPOS Prior + Structural Salience Pruning"]
     C --> O["Reconstructed Compact Prompt"]
     S --> O
     D --> O
@@ -65,7 +65,7 @@ flowchart LR
 
 ### 1. ONNX Int8 Boundary Tagger: Training Corpus & Isolated 4-Modality Benchmarks (3,700 Samples)
 
-The CPU ONNX Int8 boundary tagger (`bert-base-chinese` BIO token classifier) is trained on **12,500 real-world open-source bilingual samples**:
+The CPU ONNX Int8 boundary tagger (`bert-base-chinese` BIO token classifier) is trained on **~12,500 real-world open-source bilingual samples** (`12,294` deduplicated samples tracked directly in [`training/tagger/data/`](training/tagger/data/)):
 
 | Modality | Samples | Open-Source Sources | ZH : EN Ratio |
 | :--- | :---: | :--- | :---: |
@@ -144,8 +144,8 @@ Even in the **Telecom domain—where 100% of dynamic tool outputs are Python obj
 
 | Domain / Slice | PromptPrism (`calibrated_60_40`, CPU) | LLMLingua-2 (GPU) | LLMLingua-2 (CPU) | Routing Behavior |
 | :--- | :---: | :---: | :---: | :--- |
-| **Retail (`task01–49`)** | Med `0.004 s` / Avg `0.004 s` | — | — | Policy cached + 100% JSON fast-path |
-| **Airline (`task01–49`)** | Med `0.004 s` / Avg `1.035 s` | — | — | ~50% fast-path / ~50% slow-path |
+| **Retail (`task01–49`)** | Med `< 0.01 s` / Avg `< 0.01 s` | — | — | Policy cached + 100% JSON fast-path |
+| **Airline (`task01–49`)** | Med `< 0.01 s` / Avg `1.04 s` | — | — | ~50% fast-path / ~50% slow-path |
 | **Telecom (`task01–49`, 100% ONNX)** | **Med `0.463 s` / Avg `0.695 s`** | Med `1.731 s` / Avg `1.943 s` | Med `5.684 s` / Avg `6.645 s` | **3.7× faster than GPU, 12.3× faster than CPU** |
 | **Telecom (All 50 tasks incl. policy)** | **Total `45.31 s` (Med `0.464 s`)** | Total `97.16 s` (Med `1.732 s`) | Total `342.12 s` (Med `5.845 s`) | **2.1× faster than GPU, 7.6× faster than CPU** |
 
@@ -209,6 +209,37 @@ To rule out single-threshold cherry-picking and map the full accuracy–latency�
 
 ---
 
+### 6. Real Tokenizer Token Savings & Paired Statistical Significance (v3.1 Audit)
+
+Because LLM API billing and KV cache budgets operate on **BPE tokens** rather than raw character counts (`len()`), we audited all **150 saved τ²-bench trajectories** offline with real tokenizers (`tiktoken:cl100k_base` & `o200k_base`, zero extra GPU calls; see [`results/tau2_qwen27b_iq4/tau2_real_token_audit.csv`](results/tau2_qwen27b_iq4/tau2_real_token_audit.csv)):
+
+| Domain (150 Paired Tasks) | Char Cut (`len()`) | **Real Token Cut (`cl100k`)** | **Real Token Cut (`o200k`)** | Dynamic Tool JSON Token Cut (`cl100k`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Retail** (50) | `-22.84%` | **`-29.81%`** | **`-29.11%`** | **`-37.37%`** |
+| **Airline** (50) | `-15.10%` | **`-21.16%`** | **`-20.78%`** | **`-24.47%`** |
+| **Telecom** (50) | `-7.95%` | **`-10.63%`** | **`-10.89%`** | `-1.46%` *(conservative protection)* |
+| **Overall (150)** | `-14.14%` | **`-19.48%`** | **`-19.29%`** | **`-28.77%`** |
+
+On the **71-task common-success intersection** (measured directly on saved LLM `messages`), PromptPrism reduces `System + Tool` real tokens by **`-19.08%`** (`3,457.2` vs. Raw `4,272.5`, outperforming equal-ratio LLMLingua-2 `r=0.85`'s `-15.10%` by `~4 pp`) and reduces **cumulative multi-turn uncached input tokens** by **`-9.47%`** (`41,323.4` vs. `45,646.1`, beating LLMLingua-2's `-6.85%`).
+
+#### Paired Statistical Significance (N = 150 Tasks, Exact McNemar's Test, 10,000× Bootstrap 95% CI & Wilcoxon Latency)
+
+Full 14-group table (including fine-grained calibration rates `0.84 / 0.82 / 0.80 / 0.79`) is stored in [`results/tau2_qwen27b_iq4/statistical_significance.csv`](results/tau2_qwen27b_iq4/statistical_significance.csv):
+
+| Comparison vs. PromptPrism (`calibrated_60_40`, `65.3%`) | Baseline Pass@1 (95% CI) | ΔPass@1 (95% CI) | McNemar Exact $p$ | Shared-Success Latency Δ (Wilcoxon $p$) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Raw (Uncompressed)** | `61.3% [53.3, 68.7]` | `+4.0% [-2.7, +10.7]` | `0.3269` *(non-inferior)* | `+4.8% (n=82, p=0.4751, n.s.)` |
+| **PromptPrism (`optimal_80_20`)** | `62.7% [54.7, 70.0]` | `+2.7% [-1.3, +6.7]` | `0.3438` *(equivalent)* | `+5.6% (n=91, p=0.1013, n.s.)` |
+| **Ablation (`uncalibrated_60_40`)** | `43.3% [35.3, 51.3]` | **`+22.0% [+13.3, +30.7]`** | **`6e-6 (***)`** | `-4.8% (n=55, p=0.5188)` |
+| **LLMLingua-2 `r=0.85` (Equal Ratio)** | `62.7% [54.7, 70.0]` | `+2.7% [-4.7, +10.0]` | `0.6076` *(n.s.)* | **`-18.4% (n=79, p=6e-6 ***)`** |
+| **LLMLingua-2 `r=0.82`** | `52.7% [44.7, 60.7]` | **`+12.7% [+5.3, +20.7]`** | **`0.0026 (**)`** | `-8.5% (n=70, p=0.0959)` |
+| **LLMLingua-2 `r=0.75`** | `49.3% [41.3, 57.3]` | **`+16.0% [+8.7, +23.3]`** | **`7e-5 (***)`** | **`-15.9% (n=68, p=0.0131 *)`** |
+| **LLMLingua-2 `r=0.55 → 0.20`** | `35.3% → 19.3%` | **`+30.0% → +46.0%`** | **`< 1e-6 (***)`** | **`-20.6% (p < 0.05)`** |
+
+- **Statistical Takeaway**: Against **Raw**, PromptPrism achieves **formal non-inferiority** on Pass@1 (`95% CI lower bound = -2.7%`) with **no statistically significant latency overhead** (`p = 0.4751`). Against **LLMLingua-2**, it achieves **highly significant latency speedup at matched ratio (`r=0.85`, `-18.4%`, $p = 6 \times 10^{-6}$)** and **statistically significant Pass@1 dominance across every ratio $r \le 0.82$ ($p < 0.01$ to $p < 10^{-6}$)**.
+
+---
+
 ## Repository Structure
 
 ```text
@@ -235,10 +266,12 @@ PromptPrism/
 │   ├── evaluate_token_metrics.py    # Char vs. real tokenizer (cl100k / o200k) reduction evaluator
 │   ├── sample_docs/                 # Multi-format sample benchmark documents (DOCX/ODT/XLSX/TXT)
 │   ├── tau2/
-│   │   ├── run_unified_5groups.py       # Unified 5-group τ²-bench evaluation harness
-│   │   ├── run_llmlingua2_rate_sweep.py # Multi-rate LLMLingua-2 sweep harness (0.90 -> 0.20)
-│   │   ├── plot_tau2_charts.py          # 300 DPI main & ablation bar chart generator
-│   │   ├── plot_rate_sweep_charts.py    # 300 DPI 10-group Pareto / failure / overhead plotter
+│   │   ├── run_unified_5groups.py                  # Unified 5-group τ²-bench harness (native char + real token logging)
+│   │   ├── run_llmlingua2_rate_sweep.py            # Multi-rate LLMLingua-2 sweep harness (0.90 -> 0.20)
+│   │   ├── statistical_significance.py             # Paired McNemar, 10,000x Bootstrap 95% CI & Wilcoxon latency tests
+│   │   ├── audit_real_tokens_from_trajectories.py  # Offline real-tokenizer audit on saved trajectories
+│   │   ├── plot_tau2_charts.py                     # 300 DPI main & ablation bar chart generator
+│   │   ├── plot_rate_sweep_charts.py               # 300 DPI 10-group Pareto / failure / overhead plotter
 │   │   └── analyze_success_metrics.py
 │   └── onnx_tagger/
 │       ├── compare_code_onnx.py     # HumanEval + MBPP benchmark
@@ -250,7 +283,8 @@ PromptPrism/
 │   └── prompt_boundary_tagger/      # Pretrained ONNX Int8 weights (tracked via Git LFS)
 ├── results/
 │   ├── figures/                     # Publication-grade 300 DPI benchmark figures
-│   ├── tau2_qwen27b_iq4/            # τ²-bench summary CSVs, rate calibration (0.79–0.85), policy snapshots & reports
+│   ├── token_metrics_summary.csv    # Char vs. real tokenizer (cl100k / o200k) summary on policies & docs
+│   ├── tau2_qwen27b_iq4/            # τ²-bench summaries, rate calibration (0.79–0.85), policy snapshots, real-token audit & stats
 │   └── onnx_tagger/                 # ONNX tagger summary CSVs
 ├── scripts/
 │   ├── setup_env.sh                 # One-command Conda setup (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
@@ -261,7 +295,8 @@ PromptPrism/
 ├── tests/
 │   └── test_v31_fixes.py            # Automated unit tests (ONNX fallback, salience alignment, token metrics)
 ├── docs/
-│   ├── data_sources.md              # Dataset & benchmark provenance notes
+│   ├── data_sources.md              # Dataset & benchmark provenance notes (EN)
+│   ├── data_sources_zh-TW.md        # Dataset & benchmark provenance notes (zh-TW)
 │   ├── ollama_setup.md              # Unified Linux / WSL2 / DGX LLM deployment guide (EN)
 │   └── ollama_setup_zh-TW.md        # Unified Linux / WSL2 / DGX LLM deployment guide (zh-TW)
 ├── environment.yml                  # Portable Conda base environment (Linux / WSL2 / DGX)
@@ -334,9 +369,9 @@ bash scripts/setup_ollama_model.sh --gpu 0
 
 See [`docs/ollama_setup.md`](docs/ollama_setup.md) for manual commands, quantization variants (`iq4`/`iq3`/`iq2`), and GPU monitoring (`watch -n 1 nvidia-smi` / `nvtop`).
 
-### 2. Pretrained ONNX Model Weights (Git LFS)
+### Step 4. Pretrained ONNX Model Weights (Git LFS)
 
-`models/prompt_boundary_tagger/model_int8.onnx` (~97.7 MB) is tracked with **Git LFS** so the repository works out-of-the-box after cloning:
+`models/prompt_boundary_tagger/model_int8.onnx` (~97.7 MB) is tracked with **Git LFS** and is **pulled automatically by `scripts/setup_env.sh`**. If you cloned manually without running `setup_env.sh`:
 
 ```bash
 git lfs install
@@ -402,15 +437,29 @@ python benchmarks/quickstart_demo.py
 
 ---
 
-## Reproducing Benchmarks
+## Reproducing Benchmarks & Verification
 
-### τ²-bench Unified 5-Group Evaluation
-
-1. Install [sierra-research/tau2-bench](https://github.com/sierra-research/tau2-bench) in the same Anaconda environment.
-2. Prepare the custom `qwen27b-iq4:latest` Ollama model (`num_ctx 16384`, `temperature 0`) and start Ollama (default `http://localhost:11434`) — see [`docs/ollama_setup.md`](docs/ollama_setup.md) for GGUF download, `Modelfile`, and Windows/WSL2 setup.
-3. Run the evaluation harness:
+### 1. Unit Tests & Real Token Metrics Evaluation
 
 ```bash
+conda activate PromptPrism
+
+# Verify v3.1 ONNX SCHEMA/DATA fallback, exact char_salience alignment, and real token metrics
+python tests/test_v31_fixes.py
+
+# Evaluate Char vs. real tokenizer (cl100k / o200k) reduction across policies & sample docs
+python benchmarks/evaluate_token_metrics.py
+```
+
+### 2. τ²-bench Unified 5-Group & Multi-Rate Evaluation
+
+1. Run `bash scripts/setup_env.sh --with-tau2` and `bash scripts/setup_ollama_model.sh` (add `--gpu 0` on mixed-generation multi-GPU workstations) — see [`docs/ollama_setup.md`](docs/ollama_setup.md).
+2. Run a quick 1-task end-to-end smoke test or full evaluation harness:
+
+```bash
+# Quick 1-task end-to-end smoke test (PromptPrism <-> tau2-bench <-> Ollama)
+python benchmarks/tau2/run_unified_5groups.py --groups calibrated_60_40 --domains retail --tasks 1 --model qwen27b-iq4:latest
+
 # Run main 3 groups (raw, llmlingua2, optimal_80_20)
 python benchmarks/tau2/run_unified_5groups.py --groups main3 --model qwen27b-iq4:latest
 
@@ -427,10 +476,11 @@ python benchmarks/tau2/run_llmlingua2_rate_sweep.py --model qwen27b-iq4:latest
 python benchmarks/tau2/plot_rate_sweep_charts.py
 ```
 
-### Training & Exporting the ONNX Boundary Tagger
+### 3. Training & Exporting the ONNX Boundary Tagger
+
+Because the curated 4-modality bilingual training pools (`12,294` samples) are tracked directly in [`training/tagger/data/`](training/tagger/data/), you can start immediately from Step 2 (run `1_collect_raw_pools.py` only if rebuilding pools from raw external datasets):
 
 ```bash
-python training/tagger/1_collect_raw_pools.py
 python training/tagger/2_build_dataset.py
 python training/tagger/3_train.py
 python training/tagger/5_export_onnx.py
