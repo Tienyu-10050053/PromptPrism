@@ -29,11 +29,11 @@ While general-purpose token-pruning compressors such as **LLMLingua-2** are mode
 
 ## Method: Hybrid Fast-Path + Zero-VRAM ONNX Int8 Routing
 
-**PromptPrism** (`v3.0_clean_universal_core`) refracts mixed agent prompts into four semantic bands—like a prism—and applies modality-specific compression with **zero GPU VRAM usage** and **zero manual ratio tuning**:
+**PromptPrism** (`v3.1_structural_fallback_and_token_metrics`) refracts mixed agent prompts into four semantic bands—like a prism—and applies modality-specific compression with **zero GPU VRAM usage** and **zero manual ratio tuning**:
 
 1. **Hybrid Fast-Path + Neural Slow-Path**:
    - **Rule Fast-Path**: Clean, parseable structured payloads (e.g., standard JSON tool responses) bypass neural inference and undergo lossless structural compaction in milliseconds.
-   - **Neural Slow-Path (CPU ONNX Int8)**: Heterogeneous or unstructured prompts are segmented by a fine-tuned `bert-base-chinese` BIO token classifier dynamically quantized to Int8 (`~97.7 MB`, **0 MB GPU VRAM**), jointly predicting modality boundaries and token-level salience.
+   - **Neural Slow-Path (CPU ONNX Int8)**: Heterogeneous or unstructured prompts are segmented by a fine-tuned `bert-base-chinese` BIO token classifier dynamically quantized to Int8 (`~97.7 MB`, **0 MB GPU VRAM**), jointly predicting modality boundaries (`CODE` / `SCHEMA` / `DATA` neural fallback recovery & lossless protection) and per-character **structural boundary salience** ($S_{\text{neural}} = 1 - P(O)$, alignment-preserved across pre-cleaning).
 2. **Structure-Preserving Modality Routing**:
    - **`CODE`** → **100% lossless preservation** (protects AST syntax, indentation, and identifiers).
    - **`SCHEMA`** → Losslessly transformed from verbose JSON/YAML Schema into compact **TypeScript DSL** interface signatures.
@@ -216,7 +216,8 @@ PromptPrism/
 ├── src/
 │   └── prompt_prism/
 │       ├── api.py                   # High-level 1-line API (compress / PromptPrism / CLI)
-│       ├── adaptive_compressor.py   # Core v3.0 structure-aware adaptive compressor
+│       ├── adaptive_compressor.py   # Core v3.1 structure-aware adaptive compressor (w/ ONNX fallback & exact salience alignment)
+│       ├── token_counter.py         # Real LLM tokenizer token-counting metrics (tiktoken / HF)
 │       ├── llmlingua_baseline.py    # LLMLingua-2 comparison wrapper
 │       ├── doc_loader.py            # Multi-format document extractor (PDF/DOCX/ODT/XLSX/TXT)
 │       └── ollama_client.py         # Ollama streaming client & latency/token stats
@@ -231,6 +232,7 @@ PromptPrism/
 │   └── data_prep/                   # Bilingual real-world corpus builders (WikiSQL / ToolBench / Law / Code)
 ├── benchmarks/
 │   ├── quickstart_demo.py           # Zero-dependency quickstart demo
+│   ├── evaluate_token_metrics.py    # Char vs. real tokenizer (cl100k / o200k) reduction evaluator
 │   ├── sample_docs/                 # Multi-format sample benchmark documents (DOCX/ODT/XLSX/TXT)
 │   ├── tau2/
 │   │   ├── run_unified_5groups.py       # Unified 5-group τ²-bench evaluation harness
@@ -256,6 +258,8 @@ PromptPrism/
 ├── configs/
 │   └── modelfiles/
 │       └── Modelfile_qwen27b_iq4    # Version-controlled Ollama Modelfile (num_ctx 16384, temp 0)
+├── tests/
+│   └── test_v31_fixes.py            # Automated unit tests (ONNX fallback, salience alignment, token metrics)
 ├── docs/
 │   ├── data_sources.md              # Dataset & benchmark provenance notes
 │   ├── ollama_setup.md              # Unified Linux / WSL2 / DGX LLM deployment guide (EN)

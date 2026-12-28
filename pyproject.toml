@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "prompt-prism"
-version = "3.0.0"
+version = "3.1.0"
 description = "Structure-aware adaptive prompt compression with CPU ONNX Int8 boundary tagging for LLM agents"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -15,6 +15,7 @@ dependencies = [
     "onnxruntime>=1.18.0",
     "PyYAML>=6.0",
     "requests>=2.31.0",
+    "tiktoken>=0.7.0",
     "torch>=2.1.0",
     "transformers>=4.40.0",
 ]

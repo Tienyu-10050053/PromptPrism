@@ -1,3 +1,4 @@
+import ast
 import csv
 from enum import Enum
 import io
@@ -15,17 +16,25 @@ import numpy as np
 import torch
 import yaml
 
+try:
+    from .token_counter import compute_token_stats
+except ImportError:
+    from token_counter import compute_token_stats
+
 # 關閉 jieba 載入時的終端機雜訊
 jieba.setLogLevel(logging.WARNING)
 
 # =====================================================================
 # ★ 壓縮器演算法版本與架構說明
 # =====================================================================
-COMPRESSOR_VERSION: str = "v3.0_clean_universal_core"
+COMPRESSOR_VERSION: str = "v3.1_structural_fallback_and_token_metrics"
 COMPRESSOR_CHANGELOG: List[str] = [
     "1. [Clean-Core] 移除所有特定領域硬編碼 (如校務規章詞彙、會議沿革正則、檢定級別等)，100% 依循通用語法與結構規則",
     "2. [Universal-Structural] 嚴格區分 1NF 純量同構表 (轉 CSV) 與巢狀結構 (標準緊湊 JSON)，消除雙引號轉義污染",
-    "3. [Universal-AST-POS] 守恆文件行首縮排階層、保護內嵌代碼與 snake_case 識別碼，並以四級詞性先驗結合 ONNX 顯著度進行剪枝",
+    "3. [Universal-AST-POS] 守恆文件行首縮排階層、保護內嵌代碼與 snake_case 識別碼，並以四級詞性先驗結合結構邊界顯著度 (S_neural = 1 - P(O)) 進行剪枝",
+    "4. [v3.1-Neural-Fallback] 接通 ONNX SCHEMA / DATA 非標準結構 Fallback 修復（支援單引號 Python dict/list、容錯 JSON 與寬鬆表格復原；無法解析者無損原樣保護）",
+    "5. [v3.1-Exact-Salience-Alignment] 修正預清理刪空白／空行導致逐字 char_salience 退化為單一平均值之問題，確保全鏈路字元級顯著度 100% 精準對齊",
+    "6. [v3.1-Token-Metrics] 新增真實 Tokenizer (tiktoken / HuggingFace) Token 計數與節省率統計，同步輸出 Token 與字元雙指標",
 ]
 
 # =====================================================================
@@ -272,6 +281,8 @@ class NeuralBoundaryTagger:
         shifted = avg_logits - np.max(avg_logits, axis=-1, keepdims=True)
         exp_scores = np.exp(shifted)
         probs = exp_scores / np.sum(exp_scores, axis=-1, keepdims=True)
+        # 結構邊界顯著度 (Structural Boundary Salience): S_neural = 1 - P(O)
+        # 量化每個 Token 偏向結構化語法 (CODE / SCHEMA / DATA) 之邊界機率，用於保護混入散文中的參數、鍵值與代碼片段
         token_salience = 1.0 - probs[:, self._o_label_id]
 
         char_tags = ["O"] * m
@@ -771,10 +782,49 @@ class NarrativeDataProtector:
 
         return raw_weight
 
+    @staticmethod
+    def _sub_with_salience(
+        pattern: Union[str, re.Pattern],
+        repl: str,
+        text: str,
+        sal: Optional[List[float]],
+    ) -> Tuple[str, Optional[List[float]]]:
+        """Regex substitution that preserves exact 1-to-1 per-character salience alignment."""
+        compiled = re.compile(pattern) if isinstance(pattern, str) else pattern
+        if sal is None:
+            return compiled.sub(repl, text), None
+
+        out_parts: List[str] = []
+        out_sal: List[float] = []
+        last = 0
+        for m in compiled.finditer(text):
+            s, e = m.start(), m.end()
+            if s > last:
+                out_parts.append(text[last:s])
+                out_sal.extend(sal[last:s])
+            if repl:
+                span_sal = sal[s:e]
+                avg_v = (sum(span_sal) / len(span_sal)) if span_sal else 0.175
+                out_parts.append(repl)
+                out_sal.extend([avg_v] * len(repl))
+            last = e
+        if last < len(text):
+            out_parts.append(text[last:])
+            out_sal.extend(sal[last:])
+        return "".join(out_parts), out_sal
+
     @classmethod
-    def _preprocess_document_redundancy(cls, text: str) -> str:
-        """通用文本預清理：剔除中英對照冗餘翻譯括號、重複定義之簡稱並保留縮排結構"""
-        text = cls.REDUNDANT_FOREIGN_PAREN_PATTERN.sub("", text)
+    def _preprocess_document_redundancy_with_salience(
+        cls,
+        text: str,
+        char_salience: Optional[List[float]] = None,
+    ) -> Tuple[str, Optional[List[float]]]:
+        """通用文本預清理（同步維護字元級結構顯著度對齊，杜絕退化為單一平均值）。"""
+        sal: Optional[List[float]] = None
+        if char_salience is not None and len(char_salience) == len(text):
+            sal = list(char_salience)
+
+        text, sal = cls._sub_with_salience(cls.REDUNDANT_FOREIGN_PAREN_PATTERN, "", text, sal)
 
         abbr_map: List[Tuple[str, str]] = []
         for m in re.finditer(
@@ -784,27 +834,68 @@ class NarrativeDataProtector:
             if full_name and short_name and full_name != short_name:
                 abbr_map.append((full_name, short_name))
 
-        text = re.sub(r"\s*[\(（]以下簡稱[^\)）]+[\)）]\s*", "", text)
+        text, sal = cls._sub_with_salience(r"\s*[\(（]以下簡稱[^\)）]+[\)）]\s*", "", text, sal)
 
         for full_name, short_name in abbr_map:
-            parts = text.split(full_name)
-            if len(parts) > 2:
-                text = parts[0] + full_name + short_name.join(parts[1:])
+            first_pos = text.find(full_name)
+            if first_pos != -1:
+                after_first = first_pos + len(full_name)
+                if full_name in text[after_first:]:
+                    tail_text, tail_sal = cls._sub_with_salience(
+                        re.escape(full_name),
+                        short_name,
+                        text[after_first:],
+                        sal[after_first:] if sal is not None else None,
+                    )
+                    text = text[:after_first] + tail_text
+                    if sal is not None and tail_sal is not None:
+                        sal = sal[:after_first] + tail_sal
 
-        raw_lines = text.splitlines()
+        raw_lines = text.splitlines(keepends=True)
         filtered_lines: List[str] = []
+        filtered_sals: Optional[List[List[float]]] = [] if sal is not None else None
 
+        cur_offset = 0
         for line in raw_lines:
-            indent_prefix = cls._extract_leading_indent(line)
-            s = re.sub(r"\s+", " ", line.strip())
-            if not s:
-                continue
-            # 過濾純頁碼單行
-            if re.match(r"^\d{1,2}$", s):
-                continue
-            filtered_lines.append(indent_prefix + s)
+            l_len = len(line)
+            l_sal = sal[cur_offset : cur_offset + l_len] if sal is not None else None
+            cur_offset += l_len
 
-        return "\n".join(filtered_lines)
+            indent_prefix = cls._extract_leading_indent(line)
+            # 計算去除前後空白後的精準切片區間，完整保留字元對應分數
+            l_stripped_start = len(line) - len(line.lstrip())
+            l_stripped_end = len(line.rstrip())
+            if l_stripped_start >= l_stripped_end:
+                continue
+
+            core_text = line[l_stripped_start:l_stripped_end]
+            core_sal = l_sal[l_stripped_start:l_stripped_end] if l_sal is not None else None
+            s_norm, s_norm_sal = cls._sub_with_salience(r"\s+", " ", core_text, core_sal)
+
+            # 過濾純頁碼單行
+            if not s_norm or re.match(r"^\d{1,2}$", s_norm):
+                continue
+
+            filtered_lines.append(indent_prefix + s_norm)
+            if filtered_sals is not None and s_norm_sal is not None:
+                filtered_sals.append([0.175] * len(indent_prefix) + s_norm_sal)
+
+        joined_text = "\n".join(filtered_lines)
+        if filtered_sals is None:
+            return joined_text, None
+
+        joined_sal: List[float] = []
+        for idx, line_s in enumerate(filtered_sals):
+            if idx > 0:
+                joined_sal.append(0.175)
+            joined_sal.extend(line_s)
+        return joined_text, joined_sal
+
+    @classmethod
+    def _preprocess_document_redundancy(cls, text: str) -> str:
+        """通用文本預清理：剔除中英對照冗餘翻譯括號、重複定義之簡稱並保留縮排結構"""
+        cleaned, _ = cls._preprocess_document_redundancy_with_salience(text, None)
+        return cleaned
 
     @staticmethod
     def _join_tokens_smart(tokens: List[str]) -> str:
@@ -1084,14 +1175,13 @@ class NarrativeDataProtector:
         if mode != "clause_anchor" or not text.strip():
             return text
 
-        pre_cleaned = cls._preprocess_document_redundancy(text)
-        aligned_sal = None
-        if char_salience is not None:
-            if len(char_salience) == len(pre_cleaned):
-                aligned_sal = char_salience
-            elif len(char_salience) > 0:
-                mean_sal = sum(char_salience) / len(char_salience)
-                aligned_sal = [mean_sal] * len(pre_cleaned)
+        pre_cleaned, aligned_sal = cls._preprocess_document_redundancy_with_salience(
+            text, char_salience
+        )
+        # 安全保底：僅在外部傳入已失配長度之自訂 salience 時才退回均值
+        if aligned_sal is None and char_salience is not None and len(char_salience) > 0:
+            mean_sal = sum(char_salience) / len(char_salience)
+            aligned_sal = [mean_sal] * len(pre_cleaned)
 
         lines, line_sals = cls._unwrap_hard_line_breaks(pre_cleaned, aligned_sal)
         cleaned_lines = []
@@ -1254,8 +1344,115 @@ def _find_unclosed_code_block_end(text: str, start_after_fence: int) -> int:
     return n
 
 
+def _try_recover_structured_payload(
+    raw_chunk: str,
+    expected_type: BlockType,
+) -> Optional[Union[Dict[str, Any], List[Any]]]:
+    """Lightweight recovery for non-standard / semi-structured SCHEMA or DATA spans
+    flagged by the ONNX boundary tagger after deterministic parsers skipped them.
+
+    Handles:
+      1. Valid JSON embedded with surrounding stray text/prefix
+      2. Single-quoted Python dicts/lists via ``ast.literal_eval``
+      3. Minor JSON defects (trailing commas, Python True/False/None, 1 missing closing brace)
+      4. Loose pipe/tab delimited tables (for ``DATA_INSTANCE``)
+    """
+    s = raw_chunk.strip()
+    if not s:
+        return None
+
+    candidates: List[str] = [s]
+    # Extract outermost {...} or [...] span if surrounded by stray labels
+    for opener, closer in (("{", "}"), ("[", "]")):
+        first_i = s.find(opener)
+        last_i = s.rfind(closer)
+        if first_i != -1 and last_i > first_i:
+            sub = s[first_i : last_i + 1].strip()
+            if sub not in candidates:
+                candidates.append(sub)
+        elif first_i != -1 and last_i < first_i:
+            # Missing closing brace/bracket at end
+            sub = s[first_i:].strip() + closer
+            if sub not in candidates:
+                candidates.append(sub)
+
+    for cand in candidates:
+        # 1. Standard JSON
+        try:
+            obj = json.loads(cand)
+            if isinstance(obj, (dict, list)) and len(obj) > 0:
+                return obj
+        except Exception:
+            pass
+
+        # 2. Python literal (single-quoted dict/list with True/False/None)
+        try:
+            obj = ast.literal_eval(cand)
+            if isinstance(obj, (dict, list)) and len(obj) > 0:
+                return obj
+        except Exception:
+            pass
+
+        # 3. Lenient JSON cleanup (trailing commas + Python booleans/None)
+        repaired = re.sub(r",\s*([\}\]])", r"\1", cand)
+        repaired = re.sub(r"\bTrue\b", "true", repaired)
+        repaired = re.sub(r"\bFalse\b", "false", repaired)
+        repaired = re.sub(r"\bNone\b", "null", repaired)
+        # Balance 1 missing closing brace/bracket if truncated
+        open_curly = repaired.count("{") - repaired.count("}")
+        open_sq = repaired.count("[") - repaired.count("]")
+        if open_curly == 1 and open_sq == 0:
+            repaired += "}"
+        elif open_sq == 1 and open_curly == 0:
+            repaired += "]"
+        try:
+            obj = json.loads(repaired)
+            if isinstance(obj, (dict, list)) and len(obj) > 0:
+                return obj
+        except Exception:
+            pass
+
+    # 4. Loose tabular recovery for DATA_INSTANCE (pipe or tab separated)
+    if expected_type == BlockType.DATA_INSTANCE:
+        lines = [ln for ln in s.splitlines() if ln.strip()]
+        if len(lines) >= 2:
+            md_match = MarkdownTableDetector.parse_table_lines(lines)
+            if md_match:
+                return md_match[1]
+            for delim in ("|", "\t"):
+                if delim in lines[0]:
+                    def _split_row(line_str: str) -> List[str]:
+                        stripped = line_str.strip()
+                        if delim == "|":
+                            stripped = stripped.strip("|")
+                        return [c.strip() for c in stripped.split(delim)]
+
+                    headers = _split_row(lines[0])
+                    if len(headers) >= 2 and all(headers):
+                        rows_data = []
+                        for ln in lines[1:]:
+                            if delim == "|" and MarkdownTableDetector.is_separator_line(ln):
+                                continue
+                            if delim not in ln:
+                                continue
+                            cells = _split_row(ln)
+                            rows_data.append(
+                                {
+                                    h: (cells[idx] if idx < len(cells) else "")
+                                    for idx, h in enumerate(headers)
+                                }
+                            )
+                        if rows_data:
+                            return rows_data
+
+    return None
+
+
 def _extract_blocks_co_guided(
-    text: str, tagger: NeuralBoundaryTagger, use_neural: bool = True
+    text: str,
+    tagger: NeuralBoundaryTagger,
+    use_neural: bool = True,
+    fallback_stats: Optional[Dict[str, int]] = None,
 ) -> List[Tuple[BlockType, str, Optional[Any]]]:
     n = len(text)
     coarse_items: List[Tuple[str, Optional[BlockType], str, Optional[Any]]] = []
@@ -1438,6 +1635,46 @@ def _extract_blocks_co_guided(
         cur_salience: List[float] = []
         in_indented_code_block = False
 
+        def _flush_neural_group(
+            g_type: Optional[BlockType],
+            g_lines: List[str],
+            g_salience: List[float],
+        ) -> None:
+            if not g_lines or g_type is None:
+                return
+            chunk_text = "".join(g_lines)
+            if g_type == BlockType.NARRATIVE:
+                blocks.append((BlockType.NARRATIVE, chunk_text, g_salience))
+            elif g_type == BlockType.CODE:
+                blocks.append((BlockType.CODE, chunk_text, None))
+            else:
+                # ONNX SCHEMA / DATA neural fallback: try lightweight recovery first,
+                # otherwise preserve verbatim (never send to narrative pruning!)
+                recovered = _try_recover_structured_payload(chunk_text, g_type)
+                if recovered is not None:
+                    final_type = (
+                        BlockType.SCHEMA
+                        if TopologicalSchemaDetector.is_schema(recovered)
+                        else BlockType.DATA_INSTANCE
+                    )
+                    if fallback_stats is not None:
+                        key = (
+                            "schema_recovered"
+                            if final_type == BlockType.SCHEMA
+                            else "data_recovered"
+                        )
+                        fallback_stats[key] = fallback_stats.get(key, 0) + 1
+                    blocks.append((final_type, chunk_text, recovered))
+                else:
+                    if fallback_stats is not None:
+                        key = (
+                            "schema_protected_raw"
+                            if g_type == BlockType.SCHEMA
+                            else "data_protected_raw"
+                        )
+                        fallback_stats[key] = fallback_stats.get(key, 0) + 1
+                    blocks.append((g_type, chunk_text, None))
+
         for line in lines:
             line_len = len(line)
             stripped = line.strip()
@@ -1448,7 +1685,11 @@ def _extract_blocks_co_guided(
             if _is_decorative_line(stripped):
                 continue
 
-            code_votes = sum(1 for t in line_tags if t == "CODE")
+            non_ws_tags = [t for ch, t in zip(line, line_tags) if not ch.isspace()]
+            tag_denom = max(len(non_ws_tags), 1)
+            code_votes = sum(1 for t in non_ws_tags if t == "CODE")
+            schema_votes = sum(1 for t in non_ws_tags if t == "SCHEMA")
+            data_votes = sum(1 for t in non_ws_tags if t == "DATA")
             regex_hit = CODE_LINE_REGEX.match(line) is not None
 
             if in_indented_code_block and (
@@ -1458,7 +1699,7 @@ def _extract_blocks_co_guided(
             else:
                 has_chinese_punct = any(p in stripped for p in ("。", "，", "；", "【", "】"))
                 is_code_line = (
-                    (not has_chinese_punct and code_votes / max(len(line_tags), 1) > 0.40)
+                    (not has_chinese_punct and code_votes / tag_denom > 0.40)
                     or regex_hit
                     or stripped.startswith("#")
                 )
@@ -1467,7 +1708,17 @@ def _extract_blocks_co_guided(
                 elif stripped and not line.startswith((" ", "\t")):
                     in_indented_code_block = False
 
-            target_t = BlockType.CODE if is_code_line else BlockType.NARRATIVE
+            if is_code_line:
+                target_t = BlockType.CODE
+            else:
+                has_struct_cue = bool(re.search(r"[\{\}\[\]:|=,\t]", stripped))
+                if has_struct_cue and schema_votes / tag_denom > 0.40:
+                    target_t = BlockType.SCHEMA
+                elif has_struct_cue and data_votes / tag_denom > 0.40:
+                    target_t = BlockType.DATA_INSTANCE
+                else:
+                    target_t = BlockType.NARRATIVE
+
             if cur_type is None:
                 cur_type = target_t
                 cur_lines.append(line)
@@ -1476,15 +1727,12 @@ def _extract_blocks_co_guided(
                 cur_lines.append(line)
                 cur_salience.extend(line_sal)
             else:
-                p_load = cur_salience if cur_type == BlockType.NARRATIVE else None
-                blocks.append((cur_type, "".join(cur_lines), p_load))
+                _flush_neural_group(cur_type, cur_lines, cur_salience)
                 cur_type = target_t
                 cur_lines = [line]
                 cur_salience = list(line_sal)
 
-        if cur_lines and cur_type is not None:
-            p_load = cur_salience if cur_type == BlockType.NARRATIVE else None
-            blocks.append((cur_type, "".join(cur_lines), p_load))
+        _flush_neural_group(cur_type, cur_lines, cur_salience)
 
     return blocks
 
@@ -1495,6 +1743,7 @@ def compress_prompt_adaptive(
     use_neural: bool = True,
     model_path: Optional[Union[str, Path]] = None,
     pos_weights: Optional[Tuple[float, float, float, float]] = None,
+    tokenizer: str = "cl100k_base",
 ) -> Dict[str, Any]:
     active_weights = pos_weights or GLOBAL_POS_WEIGHTS
     tagger = NeuralBoundaryTagger.get_instance(model_path)
@@ -1506,7 +1755,15 @@ def compress_prompt_adaptive(
 
     start_time = time.perf_counter()
 
-    raw_blocks = _extract_blocks_co_guided(text, tagger, use_neural=use_neural)
+    fallback_stats: Dict[str, int] = {
+        "schema_recovered": 0,
+        "data_recovered": 0,
+        "schema_protected_raw": 0,
+        "data_protected_raw": 0,
+    }
+    raw_blocks = _extract_blocks_co_guided(
+        text, tagger, use_neural=use_neural, fallback_stats=fallback_stats
+    )
 
     reconstructed_parts = []
     schema_count = 0
@@ -1521,13 +1778,21 @@ def compress_prompt_adaptive(
             reconstructed_parts.append(content)
         elif b_type == BlockType.SCHEMA:
             schema_count += 1
-            ts_sig = StructuralCompressors.schema_to_typescript(parsed_obj)
-            reconstructed_parts.append(f"\n```ts\n{ts_sig}\n```\n")
+            if parsed_obj is not None:
+                ts_sig = StructuralCompressors.schema_to_typescript(parsed_obj)
+                reconstructed_parts.append(f"\n```ts\n{ts_sig}\n```\n")
+            else:
+                # ONNX-flagged unparseable schema: lossless verbatim protection
+                reconstructed_parts.append(content)
         elif b_type == BlockType.DATA_INSTANCE:
             data_count += 1
-            compact_str = StructuralCompressors.data_to_csv_or_compact(parsed_obj)
-            fmt = "csv" if StructuralCompressors.is_flat_record_list(parsed_obj) else "json"
-            reconstructed_parts.append(f"\n```{fmt}\n{compact_str}\n```\n")
+            if parsed_obj is not None:
+                compact_str = StructuralCompressors.data_to_csv_or_compact(parsed_obj)
+                fmt = "csv" if StructuralCompressors.is_flat_record_list(parsed_obj) else "json"
+                reconstructed_parts.append(f"\n```{fmt}\n{compact_str}\n```\n")
+            else:
+                # ONNX-flagged unparseable structured data: lossless verbatim protection
+                reconstructed_parts.append(content)
         else:
             narrative_count += 1
             protected_text = NarrativeDataProtector.apply_safeguard(
@@ -1547,6 +1812,7 @@ def compress_prompt_adaptive(
     comp_chars = len(compressed_prompt)
     saved_chars = origin_chars - comp_chars
     reduction_rate = (saved_chars / origin_chars * 100) if origin_chars > 0 else 0.0
+    tok_stats = compute_token_stats(text, compressed_prompt, tokenizer=tokenizer)
 
     return {
         "compressed_prompt": compressed_prompt,
@@ -1555,6 +1821,11 @@ def compress_prompt_adaptive(
         "compressed_chars": comp_chars,
         "narrative_saved_chars": narrative_saved_chars,
         "reduction_rate": reduction_rate,
+        "origin_tokens": tok_stats["origin_tokens"],
+        "compressed_tokens": tok_stats["compressed_tokens"],
+        "saved_tokens": tok_stats["saved_tokens"],
+        "token_reduction_rate": tok_stats["token_reduction_rate"],
+        "tokenizer_name": tok_stats["tokenizer_name"],
         "pos_weights": active_weights,
         "profile_name": ACTIVE_PROFILE,
         "compressor_version": COMPRESSOR_VERSION,
@@ -1570,6 +1841,7 @@ def compress_prompt_adaptive(
             "narratives": narrative_count,
             "codes": code_count,
         },
+        "neural_fallback_blocks": fallback_stats,
     }
 
 
@@ -1592,7 +1864,20 @@ def print_adaptive_compression_stats(stats: Dict[str, Any]) -> None:
         f"可執行代碼={blocks.get('codes', 0)}, "
         f"自然語言={blocks.get('narratives', 0)}"
     )
+    fb = stats.get("neural_fallback_blocks", {})
+    if any(fb.values()):
+        print(
+            f"ONNX 容錯補救    : Schema復原={fb.get('schema_recovered', 0)}, "
+            f"Data復原={fb.get('data_recovered', 0)}, "
+            f"Schema無損保護={fb.get('schema_protected_raw', 0)}, "
+            f"Data無損保護={fb.get('data_protected_raw', 0)}"
+        )
     print(f"前置演算法耗時   : {stats.get('compression_time_sec', 0.0) * 1000:.2f} ms")
+    if "origin_tokens" in stats:
+        print(
+            f"真實 Token 變化  : {stats.get('origin_tokens', 0)} -> {stats.get('compressed_tokens', 0)} tokens "
+            f"(節省 {stats.get('token_reduction_rate', 0.0):.2f}% | {stats.get('tokenizer_name', 'tiktoken')})"
+        )
     print(f"原始字元長度     : {stats.get('origin_chars', 0)} 字元")
     print(
         f"壓縮後字元長度   : {stats.get('compressed_chars', 0)} 字元 (步驟 6 散文精簡貢獻: -{stats.get('narrative_saved_chars', 0)} 字元)"

@@ -29,11 +29,11 @@
 
 ## 核心方法：快慢雙路徑＋零顯存 ONNX Int8 分流壓縮
 
-**PromptPrism**（`v3.0_clean_universal_core`）如稜鏡般將混雜輸入拆解為四大語意光譜，以 **純 CPU 零顯存（0 MB VRAM）** 與 **免人工調參** 的方式進行分流處理：
+**PromptPrism**（`v3.1_structural_fallback_and_token_metrics`）如稜鏡般將混雜輸入拆解為四大語意光譜，以 **純 CPU 零顯存（0 MB VRAM）** 與 **免人工調參** 的方式進行分流處理：
 
 1. **規則快路徑 ＋ 神經慢路徑（Hybrid Fast/Slow Path）**：
    - **規則快路徑**：針對可明確解析的純結構物件（如標準 JSON 工具回傳），直接繞過神經網路進行毫秒級無損結構精簡。
-   - **神經慢路徑（CPU ONNX Int8）**：僅異質混合或非標準文本才交由微調之 `bert-base-chinese` BIO 標註模型（動態 Int8 量化，約 `97.7 MB`，**0 MB GPU VRAM**）即時切分四大模態邊界並估算 Token 顯著度。
+   - **神經慢路徑（CPU ONNX Int8）**：僅異質混合或非標準文本才交由微調之 `bert-base-chinese` BIO 標註模型（動態 Int8 量化，約 `97.7 MB`，**0 MB GPU VRAM**）即時切分四大模態邊界（含 `SCHEMA` / `DATA` 非標準結構容錯修復與無損保護 Fallback），並輸出逐字對齊之**結構邊界顯著度**（$S_{\text{neural}} = 1 - P(O)$）。
 2. **結構感知分流壓縮**：
    - **`CODE`**：**100% 無損完整保留**（保護 AST 語法、縮排階層與識別碼）。
    - **`SCHEMA`**：將冗長 JSON / YAML Schema 無損轉換為精簡 **TypeScript DSL** 介面簽章。
@@ -216,7 +216,8 @@ PromptPrism/
 ├── src/
 │   └── prompt_prism/
 │       ├── api.py                   # 極簡高階介面 (compress / PromptPrism / CLI)
-│       ├── adaptive_compressor.py   # 核心 v3.0 結構感知自適應壓縮器
+│       ├── adaptive_compressor.py   # 核心 v3.1 結構感知自適應壓縮器（含 ONNX Fallback 與逐字顯著度精準對齊）
+│       ├── token_counter.py         # 真實 LLM Tokenizer 計數模組 (tiktoken / HuggingFace)
 │       ├── llmlingua_baseline.py    # LLMLingua-2 對照封裝模組
 │       ├── doc_loader.py            # 多格式文件解析器 (PDF/DOCX/ODT/XLSX/TXT)
 │       └── ollama_client.py         # Ollama 串流客戶端與效能統計
@@ -231,6 +232,7 @@ PromptPrism/
 │   └── data_prep/                   # 雙語真實語料前處理腳本 (WikiSQL / ToolBench / 法規 / 程式碼)
 ├── benchmarks/
 │   ├── quickstart_demo.py           # 獨立快速體驗腳本
+│   ├── evaluate_token_metrics.py    # 字元 vs. 真實 Tokenizer (cl100k / o200k) 節省率評測腳本
 │   ├── sample_docs/                 # 多格式基準測試樣本文件 (DOCX/ODT/XLSX/TXT)
 │   ├── tau2/
 │   │   ├── run_unified_5groups.py       # τ²-bench 五組統一評測腳本
@@ -256,6 +258,8 @@ PromptPrism/
 ├── configs/
 │   └── modelfiles/
 │       └── Modelfile_qwen27b_iq4    # 版控 Ollama Modelfile (num_ctx 16384, temperature 0)
+├── tests/
+│   └── test_v31_fixes.py            # 自動化單元測試 (ONNX Fallback、顯著度對齊、真實 Token 計數)
 ├── docs/
 │   ├── data_sources.md              # 資料集與評測基準來源紀錄
 │   ├── ollama_setup.md              # 統一 Linux / WSL2 / DGX 本地模型部署指南 (EN)

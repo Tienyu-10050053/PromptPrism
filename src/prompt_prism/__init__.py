@@ -21,6 +21,10 @@ from .api import (
     compress_file,
     compress_messages,
 )
+from .token_counter import (
+    compute_token_stats,
+    count_tokens,
+)
 
 __all__ = [
     # Recommended high-level API
@@ -40,6 +44,8 @@ __all__ = [
     "ProcessedBlock",
     "StructuralCompressors",
     "compress_prompt_adaptive",
+    "compute_token_stats",
+    "count_tokens",
     "print_adaptive_compression_stats",
     "resolve_tagger_model_dir",
 ]

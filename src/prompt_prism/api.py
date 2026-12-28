@@ -26,23 +26,44 @@ class PrismResult:
     profile: str
     blocks: Dict[str, int]
     raw_stats: Dict[str, Any]
+    origin_tokens: int = 0
+    compressed_tokens: int = 0
+    token_reduction_pct: float = 0.0
+    tokenizer_name: str = "tiktoken:cl100k_base"
+    neural_fallback_blocks: Optional[Dict[str, int]] = None
 
     @property
     def saved_chars(self) -> int:
         return self.origin_chars - self.compressed_chars
 
     @property
+    def saved_tokens(self) -> int:
+        return self.origin_tokens - self.compressed_tokens
+
+    @property
     def compression_ratio(self) -> float:
         """Fraction of characters removed (e.g., 0.151 for -15.1%)."""
         return self.reduction_pct / 100.0
+
+    @property
+    def token_compression_ratio(self) -> float:
+        """Fraction of real LLM tokens removed (e.g., 0.225 for -22.5%)."""
+        return self.token_reduction_pct / 100.0
 
     def __str__(self) -> str:
         return self.text
 
     def summary(self) -> str:
         b = self.blocks
+        tok_part = (
+            f"{self.origin_tokens} -> {self.compressed_tokens} tokens "
+            f"(-{self.token_reduction_pct:.1f}% | {self.tokenizer_name}), "
+            if self.origin_tokens > 0
+            else ""
+        )
         return (
             f"[PromptPrism | {self.profile} | {self.tagger_mode}] "
+            f"{tok_part}"
             f"{self.origin_chars} -> {self.compressed_chars} chars "
             f"(-{self.reduction_pct:.1f}%) in {self.elapsed_ms:.1f} ms | "
             f"blocks: CODE={b.get('codes', 0)}, SCHEMA={b.get('schemas', 0)}, "
@@ -102,6 +123,7 @@ class PromptPrism:
         model_dir: Optional[Union[str, Path]] = None,
         protection_mode: str = "clause_anchor",
         pos_weights: Optional[Tuple[float, float, float, float]] = None,
+        tokenizer: str = "cl100k_base",
     ) -> None:
         if profile not in _ac.PRUNING_PROFILES:
             valid = ", ".join(sorted(_ac.PRUNING_PROFILES.keys()))
@@ -111,6 +133,7 @@ class PromptPrism:
         self.model_dir = model_dir
         self.protection_mode = protection_mode
         self.pos_weights = pos_weights
+        self.tokenizer = tokenizer
 
     @overload
     def __call__(self, text: str, *, return_stats: Literal[False] = False) -> str: ...
@@ -150,6 +173,7 @@ class PromptPrism:
                 use_neural=self.use_neural,
                 model_path=self.model_dir,
                 pos_weights=self.pos_weights,
+                tokenizer=self.tokenizer,
             )
 
         if not return_stats:
@@ -165,6 +189,11 @@ class PromptPrism:
             profile=str(raw["profile_name"]),
             blocks=dict(raw["blocks_detected"]),
             raw_stats=raw,
+            origin_tokens=int(raw.get("origin_tokens", 0)),
+            compressed_tokens=int(raw.get("compressed_tokens", 0)),
+            token_reduction_pct=float(raw.get("token_reduction_rate", 0.0)),
+            tokenizer_name=str(raw.get("tokenizer_name", "tiktoken:cl100k_base")),
+            neural_fallback_blocks=dict(raw.get("neural_fallback_blocks", {})),
         )
 
     @overload
