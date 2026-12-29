@@ -105,7 +105,9 @@
 
 ---
 
-### 4. 消融實驗：詞性先驗權重（POS Weights）與門檻連動驗證
+### 4. 消融實驗：POS 權重門檻連動與神經元件必要性驗證
+
+#### 4.1 詞性先驗權重（POS Weights）與門檻連動驗證
 
 針對 `NARRATIVE` 模組中 $I = 0.35 \cdot S_{\text{neural}} + 0.65 \cdot w_{\text{POS}}$ 的詞性權重與刪除門檻進行消融測試：
 
@@ -118,6 +120,33 @@
 **關鍵數學驗證與誠實分析**：實際比對壓縮後文本發現，`0.8/0.2 強極化` 與 `0.6/0.4 門檻連動` 兩組在電商領域產出 **100% 完全相同**，航空與電信亦僅相差 **1 行**（因為兩組在數學邊界上皆嚴格滿足「名詞最低分 > 刪除門檻」，62.7% 與 65.3% 的差異主要反映模型採樣波動）。然而一旦降低詞性權重對比卻未同步連動門檻（`uncalibrated_60_40`），實詞名詞最低分（`0.39`）即跌破刪除線（`0.45`），導致破壞性剪枝至 `-50.5%` Token，航空與電信成功率驟降至 `26%` / `28%`。
 
 ![POS Ablation](../results/figures/tau2_ablation_pos_weights.png)
+
+#### 4.2 神經元件必要性消融：`Rule-Only`（`use_neural=False`）vs. `Rule + ONNX Int8`
+
+為驗證在確定性規則快路徑之外，部署 `~97.7 MB` 純 CPU ONNX Int8 邊界標註器的實質貢獻，我們於 RTX 4000 工作站執行雙層消融實測：
+
+**（a）τ²-bench 150 題端到端消融（`calibrated_60_40` 組態）**——完整報表見 [`ablation_rule_only_report.txt`](../results/tau2_qwen27b_iq4/ablation_rule_only_report.txt) 與 [`ablation_rule_only.csv`](../results/tau2_qwen27b_iq4/ablation_rule_only.csv)：
+
+| 測試領域 | Raw（未壓縮） | `Rule-Only`（`use_neural=False`） | **`Rule + ONNX`（`calibrated_60_40`）** | 差異（`Rule+ONNX` vs. `Rule-Only`） |
+| :--- | :---: | :---: | :---: | :---: |
+| **電商 Retail（50 題）** *(100% 標準 JSON)* | 68.0% (34) | 70.0% (35) \| `-28.7%` \| `259.9 秒` | **70.0% (35)** \| `-29.7%` \| `304.5 秒` | `0.0%` *(快路徑完全接管)* |
+| **航空 Airline（50 題）** *(混合政策＋JSON)* | 74.0% (37) | 78.0% (39) \| `-20.9%` \| `550.5 秒` | **82.0% (41)** \| `-20.6%` \| `543.2 秒` | **`+4.0%`（+2 題，均時反快 -7.3 秒）** |
+| **電信 Telecom（50 題）** *(手冊＋Python 物件)* | 42.0% (21) | 40.0% (20) \| `-11.3%` \| `342.1 秒` | **44.0% (22)** \| `-11.1%` \| `366.4 秒` | **`+4.0%`（單挑 `2-0`，零退化！）** |
+| **全域綜合（150 題）** | 61.3% (92) | 62.7% (94) \| `-20.3%` \| `384.2 秒` | **65.3% (98)** \| `-20.5%` \| `404.7 秒` | **`+2.6%`（+4 題）** |
+| **150 題純壓縮開銷** | `0.0 秒` | **`1.76 秒`**（`0 MB` 模型） | `102.3 秒`（`97.7 MB`, `0 MB VRAM`） | 仍比 GPU 版 LLMLingua-2 快 `2.5×–3.7×` |
+
+**（b）非標準結構化 Payload 壓力測試（純 CPU，N=60）**——完整報表見 [`results/ablation_rule_vs_onnx/ablation_report.txt`](../results/ablation_rule_vs_onnx/ablation_report.txt)：
+
+| 非標準結構類型（各 20 題） | 模式 | 結構完整無損率 | ONNX Fallback 命中率 | 真實 Token 壓縮率 (`cl100k`) | 平均延遲 |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| 單引號 Python Dict Schema（`py_dict_schema`） | `Rule-Only` | `100.0%` | `0.0%` | `7.18%` *(無法辨識)* | `3.6 ms` |
+| 單引號 Python Dict Schema（`py_dict_schema`） | **`Rule + ONNX`** | **`100.0%`** | **`100.0%`** | **`41.98%`（+34.8 pp）** | `204.2 ms` |
+| 單引號 Python 紀錄陣列（`py_list_data`） | `Rule-Only` | `100.0%` | `0.0%` | `5.17%` *(無法辨識)* | `3.1 ms` |
+| 單引號 Python 紀錄陣列（`py_list_data`） | **`Rule + ONNX`** | **`100.0%`** | **`100.0%`** | **`37.93%`（+32.8 pp）** | `122.1 ms` |
+| 電信風格自訂 Python 物件（`custom_obj_repr`） | `Rule-Only` | **`0.0%`** *(誤當散文砍爛)* | `0.0%` | `7.23%` *(破壞性刪字)* | `2.3 ms` |
+| 電信風格自訂 Python 物件（`custom_obj_repr`） | **`Rule + ONNX`** | **`100.0%`** *(原文無損保護)* | — *(精準保護)* | **`2.41%`** *(只壓散文)* | `112.9 ms` |
+
+- **雙模式工程部署洞察**：於標準 JSON 為主的電商場域，純規則快路徑即能以 `0.52 秒` 總開銷打平最高準確率（`70.0%`），且全域 `Rule-Only` 同題延遲已顯著快於 GPU 版 LLMLingua-2 `r=0.85` 達 **`-25.1%`**（`320.9 秒` vs. `428.3 秒`，Wilcoxon $p = 5 \times 10^{-6}$）。開啟純 CPU ONNX Int8 後，進一步將 **航空與電信成功率各推升 `+4.0%`**（電信單挑 `2 勝 0 敗` 零退化並反超 Raw），同時將非標準自訂物件保護率由 **`0.0%` 拉升至 `100.0%`**。
 
 ---
 
@@ -176,6 +205,7 @@
 | **Raw（未壓縮原版）** | `61.3% [53.3, 68.7]` | `+4.0% [-2.7, +10.7]` | `0.3269` *(無顯著退化)* | `+4.8% (n=82, p=0.4751, n.s.)` |
 | **PromptPrism（`optimal_80_20`, `-20.6%`）** | `62.7% [54.7, 70.0]` | `+2.7% [-1.3, +6.7]` | `0.3438` *(統計等價)* | `+5.6% (n=91, p=0.1013, n.s.)` |
 | **消融組（`uncalibrated_60_40`, `-50.5%`）** | `43.3% [35.3, 51.3]` | **`+22.0% [+13.3, +30.7]`** | **`6e-6 (***)`** | `-4.8% (n=55, p=0.5188)` |
+| **消融組（`rule_only`, `-20.3%`, `0 MB`）** | `62.7% [54.7, 70.0]` | `+2.7% [-4.7, +10.0]` | `0.5847` *(電信 `2-0`)* | `+4.9% (n=81, p=0.1018, n.s.)` |
 | **LLMLingua-2 `r=0.85`（`-16.1%`）** | `62.7% [54.7, 70.0]` | `+2.7% [-4.7, +10.0]` | `0.6076` *(n.s.)* | **`-18.4% (n=79, p=6e-6 ***)`** |
 | **LLMLingua-2 `r=0.82`** | `52.7% [44.7, 60.7]` | **`+12.7% [+5.3, +20.7]`** | **`0.0026 (**)`** | `-8.5% (n=70, p=0.0959)` |
 | **LLMLingua-2 `r=0.75`（`-24.6%`）** | `49.3% [41.3, 57.3]` | **`+16.0% [+8.7, +23.3]`** | **`7e-5 (***)`** | **`-15.9% (n=68, p=0.0131 *)`** |
@@ -190,14 +220,16 @@
 ```bash
 conda activate PromptPrism
 
-# 1. 單元測試與真實 Token 節省率驗證
+# 1. 單元測試、真實 Token 節省率驗證與 Rule-Only vs. Rule+ONNX 純 CPU 消融
 python tests/test_v31_fixes.py
 python benchmarks/evaluate_token_metrics.py
+python benchmarks/ablation_rule_vs_onnx.py
 
 # 2. τ²-bench 1 題冒煙測試與完整評測腳本
 python benchmarks/tau2/run_unified_5groups.py --groups calibrated_60_40 --domains retail --tasks 1 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups main3 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups ablation2 --model qwen27b-iq4:latest
+python benchmarks/tau2/run_unified_5groups.py --groups rule_only --model qwen27b-iq4:latest
 python benchmarks/tau2/run_llmlingua2_rate_sweep.py --model qwen27b-iq4:latest
 
 # 3. 由結果摘要 CSV 一鍵重繪全部 8 張正式圖表

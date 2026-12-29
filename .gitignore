@@ -51,6 +51,8 @@ third_party/
 *.log
 *_diagnostics.csv
 *_details.csv
+trajectories/
+results/tau2_qwen27b-iq4_latest/
 
 # IDE & OS artifacts
 .vscode/
