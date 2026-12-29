@@ -1,0 +1,18 @@
+==================================================================================================
+4-Modality Isolated Ablation: Rule-Only vs. Rule + ONNX Int8 (max_per_mod=200)
+==================================================================================================
+Modality                 |    N | Mode       | Primary Metric |  Secondary | cl100k Cut |   Avg ms
+--------------------------------------------------------------------------------------------------
+CODE_Unfenced_MBPP       |  200 | Rule-Only  |          99.5% |      99.9% |      1.16% |      1.5
+CODE_Unfenced_MBPP       |  200 | Rule+ONNX  |          99.5% |      99.9% |      1.16% |     37.2
+SCHEMA_BFCL_JSON         |  200 | Rule-Only  |         100.0% |     100.0% |     49.41% |      1.1
+SCHEMA_BFCL_JSON         |  200 | Rule+ONNX  |         100.0% |     100.0% |     49.41% |      1.2
+SCHEMA_BFCL_PyRepr       |  200 | Rule-Only  |           0.0% |      55.5% |      8.42% |      3.1
+SCHEMA_BFCL_PyRepr       |  200 | Rule+ONNX  |         100.0% |     100.0% |     38.11% |     90.1
+DATA_WTQ_JSON            |  200 | Rule-Only  |         100.0% |     100.0% |     51.85% |      1.4
+DATA_WTQ_JSON            |  200 | Rule+ONNX  |         100.0% |     100.0% |     51.85% |      1.4
+DATA_WTQ_PyRepr          |  200 | Rule-Only  |           0.0% |      85.5% |      2.09% |      4.7
+DATA_WTQ_PyRepr          |  200 | Rule+ONNX  |          99.5% |      99.5% |     43.68% |    126.9
+NARRATIVE_Adversarial    |  200 | Rule-Only  |         100.0% |       0.0% |     10.19% |      2.4
+NARRATIVE_Adversarial    |  200 | Rule+ONNX  |         100.0% |       0.0% |     10.19% |     42.2
+==================================================================================================

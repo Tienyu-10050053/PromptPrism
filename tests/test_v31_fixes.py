@@ -179,11 +179,25 @@ def test_no_harm_token_guard_prevents_inflation():
     assert res_tbl.reduction_pct >= 0.0
 
 
+def test_fix1_multiline_pyrepr_schemas_recover_each_line():
+    """Consecutive newline-separated Python dict tool schemas must each recover to TS DSL."""
+    s1 = "{'name': 'get_weather', 'description': 'Get weather', 'parameters': {'type': 'object', 'properties': {'city': {'type': 'string'}}, 'required': ['city']}}"
+    s2 = "{'name': 'book_flight', 'description': 'Book flight', 'parameters': {'type': 'object', 'properties': {'flight_id': {'type': 'string'}}, 'required': ['flight_id']}}"
+    multi = f"{s1}\n{s2}\n"
+    fb_stats = {"schema_recovered": 0, "data_recovered": 0, "schema_protected_raw": 0, "data_protected_raw": 0}
+    blocks = _extract_blocks_co_guided(
+        multi, _StubNeuralTagger("SCHEMA"), use_neural=True, fallback_stats=fb_stats
+    )
+    assert fb_stats["schema_recovered"] == 2
+    assert sum(1 for bt, _, payload in blocks if bt == BlockType.SCHEMA and isinstance(payload, dict)) == 2
+
+
 if __name__ == "__main__":
     for fn in [
         test_fix1_recover_single_quoted_python_schema_to_ts,
         test_fix1_recover_single_quoted_python_data_to_csv,
         test_fix1_unparseable_onnx_data_protected_verbatim,
+        test_fix1_multiline_pyrepr_schemas_recover_each_line,
         test_fix2_char_salience_alignment_survives_precleaning,
         test_fix3_real_token_metrics_in_core_and_api,
         test_end_to_end_real_onnx_on_mixed_prompt,

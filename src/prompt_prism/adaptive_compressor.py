@@ -1610,7 +1610,7 @@ def _extract_blocks_co_guided(
     combined_slices = "".join(
         content for kind, _, content, _ in coarse_items if kind == "TEXT_SLICE"
     )
-    if use_neural and tagger.is_available and combined_slices:
+    if use_neural and tagger.is_available and combined_slices.strip():
         all_tags, all_salience = tagger.predict_char_tags_and_salience(combined_slices)
     else:
         all_tags = ["O"] * len(combined_slices)
@@ -1667,6 +1667,39 @@ def _extract_blocks_co_guided(
                         fallback_stats[key] = fallback_stats.get(key, 0) + 1
                     blocks.append((final_type, chunk_text, recovered))
                 else:
+                    # Support multi-line / JSONL-style sequences of Python repr dicts/lists
+                    non_empty = [ln for ln in g_lines if ln.strip()]
+                    if len(non_empty) >= 2:
+                        line_recovered = [
+                            (ln, _try_recover_structured_payload(ln, g_type))
+                            for ln in non_empty
+                        ]
+                        if any(obj is not None for _, obj in line_recovered):
+                            for ln, obj in line_recovered:
+                                if obj is not None:
+                                    ft = (
+                                        BlockType.SCHEMA
+                                        if TopologicalSchemaDetector.is_schema(obj)
+                                        else BlockType.DATA_INSTANCE
+                                    )
+                                    if fallback_stats is not None:
+                                        k = (
+                                            "schema_recovered"
+                                            if ft == BlockType.SCHEMA
+                                            else "data_recovered"
+                                        )
+                                        fallback_stats[k] = fallback_stats.get(k, 0) + 1
+                                    blocks.append((ft, ln, obj))
+                                else:
+                                    if fallback_stats is not None:
+                                        k = (
+                                            "schema_protected_raw"
+                                            if g_type == BlockType.SCHEMA
+                                            else "data_protected_raw"
+                                        )
+                                        fallback_stats[k] = fallback_stats.get(k, 0) + 1
+                                    blocks.append((g_type, ln, None))
+                            return
                     if fallback_stats is not None:
                         key = (
                             "schema_protected_raw"
