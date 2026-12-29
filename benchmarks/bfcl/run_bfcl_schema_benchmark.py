@@ -143,7 +143,8 @@ SYSTEM_INSTRUCTIONS = (
     "You are a precise function-calling assistant. Given the available tool definitions below "
     "and the user request, select the exact required tool(s) and arguments.\n"
     "Output ONLY a valid JSON array of tool calls with no extra markdown or commentary, in the exact format:\n"
-    '[{"name": "<function_name>", "arguments": {"<arg1>": <val1>, ...}}]\n\n'
+    '[{"name": "<function_name>", "arguments": {"<arg1>": <val1>, ...}}]\n'
+    "Respond directly without internal reasoning. /no_think\n\n"
     "Available Tools:\n"
 )
 
@@ -346,24 +347,54 @@ def score_bfcl_prediction(pred_calls: List[Dict[str, Any]], ground_truth: List[D
 
 
 # =====================================================================
-# 4. Ollama Client Caller
+# 4. Ollama Native API Caller (with think=False for Qwen3 / Qwen3.5+)
 # =====================================================================
-def call_ollama_chat(base_url: str, model: str, system_prompt: str, user_prompt: str, timeout: int = 180) -> Tuple[str, float]:
-    from openai import OpenAI
+def _ollama_root_url(base_url: str) -> str:
+    u = base_url.rstrip("/")
+    if u.endswith("/v1"):
+        u = u[:-3]
+    return u
 
-    client = OpenAI(base_url=base_url, api_key="ollama", timeout=timeout)
+
+def warmup_ollama(base_url: str, model: str) -> None:
+    import requests
+
+    url = f"{_ollama_root_url(base_url)}/api/chat"
     t0 = time.perf_counter()
-    resp = client.chat.completions.create(
-        model=model,
-        temperature=0.0,
-        max_tokens=1024,
-        messages=[
+    print(f"[*] Warming up Ollama model '{model}' at {url} ...", flush=True)
+    payload = {
+        "model": model,
+        "stream": False,
+        "think": False,
+        "options": {"temperature": 0.0, "num_predict": 8},
+        "messages": [{"role": "user", "content": "Say OK. /no_think"}],
+    }
+    r = requests.post(url, json=payload, timeout=180)
+    r.raise_for_status()
+    print(f"[✓] Ollama ready ({time.perf_counter() - t0:.2f}s).", flush=True)
+
+
+def call_ollama_chat(base_url: str, model: str, system_prompt: str, user_prompt: str, timeout: int = 180) -> Tuple[str, float]:
+    import requests
+
+    url = f"{_ollama_root_url(base_url)}/api/chat"
+    payload = {
+        "model": model,
+        "stream": False,
+        "think": False,
+        "options": {"temperature": 0.0, "num_predict": 512},
+        "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
-    )
+    }
+    t0 = time.perf_counter()
+    r = requests.post(url, json=payload, timeout=timeout)
+    r.raise_for_status()
+    data = r.json()
     elapsed = time.perf_counter() - t0
-    content = resp.choices[0].message.content or ""
+    msg = data.get("message", {})
+    content = str(msg.get("content", "") or "")
     return content, elapsed
 
 
@@ -422,6 +453,7 @@ def main() -> None:
     safe_model = re.sub(r"[^A-Za-z0-9_.-]+", "_", args.model)
     out_dir = PROJECT_ROOT / "results" / f"bfcl_{safe_model}"
     out_dir.mkdir(parents=True, exist_ok=True)
+    warmup_ollama(args.base_url, args.model)
 
     summary_rows = []
     for grp in args.groups:
@@ -453,6 +485,7 @@ def main() -> None:
                 preds = _extract_json_calls(out_text)
                 valid_json, name_ok, strict_ok = score_bfcl_prediction(preds, t["ground_truth"])
             except Exception as exc:
+                print(f"  [!] [{grp}] {tid} ERROR: {exc}", flush=True)
                 out_text, llm_sec = f"ERROR: {exc}", 0.0
                 valid_json, name_ok, strict_ok = False, False, False
 
@@ -480,12 +513,13 @@ def main() -> None:
                 w.writeheader()
                 w.writerows(records)
 
-            if idx % 10 == 0 or idx == len(tasks) or idx == 1:
+            if idx % 5 == 0 or idx == len(tasks) or idx == 1:
                 acc_so_far = sum(int(r["strict_ast_ok"]) for r in records) / len(records) * 100.0
                 cut_so_far = sum(float(r["schema_cut_cl100k_pct"]) for r in records) / len(records)
                 print(
                     f"  [{grp}] {idx:3d}/{len(tasks)} | {tid} | strict={'OK' if strict_ok else 'FAIL'} | "
-                    f"running StrictAcc={acc_so_far:.1f}% | SchemaCut=-{cut_so_far:.1f}% | {ovh_s+llm_sec:.2f}s"
+                    f"running StrictAcc={acc_so_far:.1f}% | SchemaCut=-{cut_so_far:.1f}% | {ovh_s+llm_sec:.2f}s",
+                    flush=True,
                 )
 
         # Release LLMLingua-2 VRAM if used
