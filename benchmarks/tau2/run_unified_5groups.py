@@ -172,6 +172,15 @@ ALL_EXPERIMENT_GROUPS: dict[str, dict] = {
         "use_neural": False,
         "export_csv_name": "ablation_rule_only.csv",
     },
+    "observation_masking": {
+        "index": 7,
+        "group_id": "observation_masking",
+        "mode": "observation_masking",
+        "category": "domain_sota",
+        "display_name": "代理領域 SOTA: 舊輪觀察遮蔽 (Observation Masking, M=3)",
+        "mask_window": int(os.getenv("OBS_MASK_WINDOW", "3")),
+        "export_csv_name": "tau_all_domains_observation_masking_details.csv",
+    },
 }
 
 GROUP_ORDER = [
@@ -181,6 +190,7 @@ GROUP_ORDER = [
     "calibrated_60_40",
     "uncalibrated_60_40",
     "rule_only",
+    "observation_masking",
 ]
 
 # ★ 若不加命令列參數直接按執行，將依此清單依序執行 (不需要跑的組別可直接註解掉)
@@ -720,6 +730,26 @@ def format_pretty_raw_obs(obs) -> str:
         return obs_str
 
 
+OBS_MASK_PLACEHOLDER = "[Previous tool observation omitted to save context.]"
+
+
+def apply_observation_masking(messages: list[dict], window: int = 3) -> list[dict]:
+    """SWE-agent / JetBrains (NeurIPS 2025) Observation Masking:
+    keep the most recent `window` tool observations verbatim and mask older tool outputs.
+    """
+    tool_indices = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+    if len(tool_indices) <= window:
+        return messages
+    keep_set = set(tool_indices[-window:])
+    masked: list[dict] = []
+    for i, m in enumerate(messages):
+        if m.get("role") == "tool" and i not in keep_set:
+            masked.append({**m, "content": OBS_MASK_PLACEHOLDER})
+        else:
+            masked.append(m)
+    return masked
+
+
 def compact_tool_obs(obs_str: str) -> str:
     try:
         return json.dumps(json.loads(obs_str), ensure_ascii=False, separators=(",", ":"))
@@ -1192,10 +1222,15 @@ def run_domain_evaluation(
                     end="\r",
                     flush=True,
                 )
+                send_messages = (
+                    apply_observation_masking(messages, window=int(group_cfg.get("mask_window", 3)))
+                    if mode == "observation_masking"
+                    else messages
+                )
                 try:
                     response = openai_client.chat.completions.create(
                         model=OLLAMA_MODEL,
-                        messages=messages,
+                        messages=send_messages,
                         tools=tools_info,
                         temperature=0.0,
                         max_tokens=2048,
@@ -1209,7 +1244,7 @@ def run_domain_evaluation(
                     turn_t0 = time.perf_counter()
                     response = openai_client.chat.completions.create(
                         model=OLLAMA_MODEL,
-                        messages=messages,
+                        messages=send_messages,
                         tools=tools_info,
                         temperature=0.0,
                         max_tokens=2048,
@@ -1333,6 +1368,23 @@ def run_domain_evaluation(
         avg_turn_s = sum(agent_turn_times) / max(len(agent_turn_times), 1)
         pure_domain_eval_time += pure_task_dur
 
+        if mode == "observation_masking":
+            final_masked = apply_observation_masking(
+                messages, window=int(group_cfg.get("mask_window", 3))
+            )
+            masked_tool_tokens = sum(
+                count_tokens(str(m.get("content", "")), tokenizer="cl100k_base")[0]
+                for m in final_masked
+                if m.get("role") == "tool"
+            )
+            masked_tool_chars = sum(
+                len(str(m.get("content", "")))
+                for m in final_masked
+                if m.get("role") == "tool"
+            )
+            comp_context_tokens = comp_wiki_tokens + masked_tool_tokens
+            comp_context_chars = len(compressed_wiki) + masked_tool_chars
+
         tool_recall, valid_rate, missing_gt_tools = compute_tool_metrics(
             task_obj, called_tools, valid_tool_calls
         )
@@ -1438,6 +1490,8 @@ def resolve_selected_groups(raw_tokens: list[str]) -> list[str]:
         "adaptive": ["optimal_80_20"],
         "type_aware": ["optimal_80_20"],
         "80_20": ["optimal_80_20"],
+        "obs_mask": ["observation_masking"],
+        "om": ["observation_masking"],
     }
 
     selected = []
@@ -1475,8 +1529,10 @@ def prompt_interactive_group_selection() -> list[str]:
     print("    4. calibrated_60_40   - 消融 A: POS 0.6/0.4 門檻連動 (th 0.35/0.38)")
     print("    5. uncalibrated_60_40 - 消融 B: POS 0.6/0.4 固定門檻 (th 0.45/0.48)")
     print("    6. rule_only          - 消融 C: 純規則無 ONNX (use_neural=False, calibrated_60_40)")
+    print("  [代理領域 SOTA]")
+    print("    7. observation_masking - 代理 SOTA: 舊輪觀察遮蔽 (Observation Masking, M=3)")
     print("-" * 78)
-    print("  快捷輸入: all (全部6組) | main3 (1~3主實驗) | ablation2 (4~5消融) | 直接按 Enter 跑預設清單")
+    print("  快捷輸入: all (全部7組) | main3 (1~3主實驗) | ablation2 (4~5消融) | 直接按 Enter 跑預設清單")
     print("=" * 78)
     user_in = input(">>> 請輸入欲執行的組別編號或名稱: ").strip()
     if not user_in:

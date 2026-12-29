@@ -5,13 +5,15 @@ Evaluates real-token compression (`tiktoken:cl100k_base` & `o200k_base`) and str
 end-to-end function-calling accuracy on UC Berkeley BFCL v3 multi-tool benchmarks
 (`BFCL_v3_multiple`, `BFCL_v3_parallel_multiple`, `BFCL_v3_live_multiple`).
 
-Compares 5 strategies (plus optional Python-repr non-standard schema groups):
+Compares strategies (plus optional Python-repr non-standard schema groups & domain SOTA):
   1. raw             — Verbose JSON tool schemas (uncompressed baseline)
   2. json_minify     — json.dumps(separators=(",", ":")) only
-  3. llmlingua2_r085 — LLMLingua-2 rate=0.85 (GPU)
-  4. llmlingua2_r055 — LLMLingua-2 rate=0.55 (GPU)
-  5. promptprism     — PromptPrism calibrated_60_40 (Pure CPU, 0 MB VRAM -> TypeScript DSL)
-  6. rule_only_pyrepr / promptprism_pyrepr — Same BFCL schemas in Python repr() format
+  3. tscg            — Official TSCG v1.4.3 (@tscg/core deterministic tool-schema compiler)
+  4. toon            — Official TOON (toon-format structured serialization)
+  5. llmlingua2_r085 — LLMLingua-2 rate=0.85 (GPU)
+  6. llmlingua2_r055 — LLMLingua-2 rate=0.55 (GPU)
+  7. promptprism     — PromptPrism calibrated_60_40 (Pure CPU, 0 MB VRAM -> TypeScript DSL)
+  8. rule_only_pyrepr / promptprism_pyrepr — Same BFCL schemas in Python repr() format
 
 Quick local compression-only dry run (no Ollama / GPU required):
     python benchmarks/bfcl/run_bfcl_schema_benchmark.py --dry-run-compression --tasks 200
@@ -31,6 +33,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import urllib.request
@@ -155,12 +158,68 @@ def build_raw_schema_block(functions: List[Dict[str, Any]], pyrepr: bool = False
     return "\n\n".join(json.dumps(fn, indent=2, ensure_ascii=False) for fn in functions)
 
 
+def precompile_tscg_batch(
+    tasks: List[Dict[str, Any]], tscg_dir: Path
+) -> Dict[str, Tuple[str, float]]:
+    """Batch-compile all BFCL tool schemas with official @tscg/core in a single Node/tsx process.
+
+    Returns {task_id: (compressed_schema_str, elapsed_sec)} with true per-task timing
+    (excluding Node process startup overhead).
+    """
+    if not (tscg_dir / "packages" / "core" / "src" / "index.ts").exists():
+        raise FileNotFoundError(
+            f"Official TSCG repo not found at {tscg_dir}. "
+            f"Clone https://github.com/SKZL-AI/tscg.git or pass --tscg-dir <path>."
+        )
+
+    payload = []
+    for t in tasks:
+        openai_tools = [
+            {"type": "function", "function": fn} if "function" not in fn else fn
+            for fn in t["functions"]
+        ]
+        payload.append({"id": t["id"], "tools": openai_tools})
+
+    js_runner = r"""
+import fs from "node:fs";
+import { performance } from "node:perf_hooks";
+import { compress } from "./packages/core/src/index.ts";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const out = {};
+for (const item of input) {
+  const t0 = performance.now();
+  const res = compress(item.tools);
+  const dtMs = performance.now() - t0;
+  out[item.id] = { compressed: res.compressed, elapsed_ms: dtMs };
+}
+process.stdout.write(JSON.stringify(out));
+"""
+    tsx_bin = tscg_dir / "node_modules" / ".bin" / ("tsx.cmd" if os.name == "nt" else "tsx")
+    cmd = [str(tsx_bin), "-e", js_runner] if tsx_bin.exists() else ["npx", "tsx", "-e", js_runner]
+    proc = subprocess.run(
+        cmd,
+        input=json.dumps(payload, ensure_ascii=False),
+        text=True,
+        capture_output=True,
+        cwd=str(tscg_dir),
+        check=True,
+    )
+    parsed = json.loads(proc.stdout)
+    return {
+        tid: (str(val["compressed"]), float(val["elapsed_ms"]) / 1000.0)
+        for tid, val in parsed.items()
+    }
+
+
 def compress_system_prompt(
     group: str,
     functions: List[Dict[str, Any]],
     prism_onnx: PromptPrism,
     prism_rule: PromptPrism,
     llmlingua_device: str,
+    task_id: str = "",
+    tscg_cache: Optional[Dict[str, Tuple[str, float]]] = None,
 ) -> Tuple[str, str, float]:
     """Return (raw_system_prompt, compressed_system_prompt, comp_overhead_sec)."""
     is_pyrepr = group.endswith("_pyrepr")
@@ -174,6 +233,19 @@ def compress_system_prompt(
     if group == "json_minify":
         minified = "\n".join(json.dumps(fn, separators=(",", ":"), ensure_ascii=False) for fn in functions)
         return raw_sys, SYSTEM_INSTRUCTIONS + minified, time.perf_counter() - t0
+
+    if group == "tscg":
+        if tscg_cache is None or task_id not in tscg_cache:
+            raise RuntimeError(f"TSCG cache missing for task_id={task_id}")
+        comp_sch, ovh_s = tscg_cache[task_id]
+        return raw_sys, SYSTEM_INSTRUCTIONS + comp_sch, ovh_s
+
+    if group == "toon":
+        import toon_format
+
+        dumps_fn = getattr(toon_format, "dumps", None) or getattr(toon_format, "encode")
+        comp_sch = dumps_fn({"tools": functions})
+        return raw_sys, SYSTEM_INSTRUCTIONS + comp_sch, time.perf_counter() - t0
 
     if group == "promptprism" or group == "promptprism_pyrepr":
         comp_schemas = prism_onnx.compress(raw_schemas)
@@ -406,20 +478,32 @@ def main() -> None:
     parser.add_argument(
         "--groups",
         nargs="+",
-        default=["raw", "json_minify", "llmlingua2_r085", "llmlingua2_r055", "promptprism"],
-        help="Groups to run (raw, json_minify, llmlingua2_r085, llmlingua2_r055, promptprism, rule_only_pyrepr, promptprism_pyrepr)",
+        default=["raw", "json_minify", "tscg", "llmlingua2_r085", "llmlingua2_r055", "promptprism"],
+        help="Groups to run (raw, json_minify, tscg, toon, llmlingua2_r085, llmlingua2_r055, promptprism, rule_only_pyrepr, promptprism_pyrepr)",
     )
     parser.add_argument("--categories", nargs="+", default=["multiple"], help="BFCL v3 categories (multiple, parallel_multiple, live_multiple)")
     parser.add_argument("--tasks", type=int, default=200, help="Max total tasks")
     parser.add_argument("--model", type=str, default="qwen27b-iq4:latest", help="Ollama model name")
     parser.add_argument("--base-url", type=str, default=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"))
     parser.add_argument("--llmlingua-device", type=str, default="cuda")
+    parser.add_argument(
+        "--tscg-dir",
+        type=str,
+        default=os.getenv("TSCG_DIR", str(Path.home() / "runLLM" / "baselines" / "tscg")),
+        help="Path to official SKZL-AI/tscg checkout for --groups tscg",
+    )
     parser.add_argument("--dry-run-compression", action="store_true", help="Only measure real token compression without calling Ollama")
     args = parser.parse_args()
 
     print(f"[*] Loading BFCL v3 categories={args.categories} (max_tasks={args.tasks})...")
     tasks = load_bfcl_tasks(args.categories, args.tasks)
     print(f"[+] Loaded {len(tasks)} BFCL multi-tool tasks.")
+
+    tscg_cache: Optional[Dict[str, Tuple[str, float]]] = None
+    if "tscg" in args.groups:
+        print(f"[*] Pre-compiling {len(tasks)} tasks via official @tscg/core ({args.tscg_dir})...")
+        tscg_cache = precompile_tscg_batch(tasks, Path(args.tscg_dir))
+        print(f"[+] TSCG batch compilation finished ({len(tscg_cache)} tasks).")
 
     prism_onnx = PromptPrism(profile="calibrated_60_40", use_neural=True)
     prism_rule = PromptPrism(profile="calibrated_60_40", use_neural=False)
@@ -433,7 +517,10 @@ def main() -> None:
                 continue
             raw_t_list, comp_t_list, cl_cuts, o2_cuts, ovhs = [], [], [], [], []
             for t in tasks:
-                raw_sys, comp_sys, ovh = compress_system_prompt(grp, t["functions"], prism_onnx, prism_rule, args.llmlingua_device)
+                raw_sys, comp_sys, ovh = compress_system_prompt(
+                    grp, t["functions"], prism_onnx, prism_rule, args.llmlingua_device,
+                    task_id=t["id"], tscg_cache=tscg_cache,
+                )
                 # Measure schema-only real token savings AND full system-prompt savings
                 raw_sch = build_raw_schema_block(t["functions"], pyrepr=grp.endswith("_pyrepr"))
                 comp_sch = comp_sys[len(SYSTEM_INSTRUCTIONS):]
@@ -472,7 +559,10 @@ def main() -> None:
             tid = t["id"]
             if tid in done_ids:
                 continue
-            raw_sys, comp_sys, ovh_s = compress_system_prompt(grp, t["functions"], prism_onnx, prism_rule, args.llmlingua_device)
+            raw_sys, comp_sys, ovh_s = compress_system_prompt(
+                grp, t["functions"], prism_onnx, prism_rule, args.llmlingua_device,
+                task_id=tid, tscg_cache=tscg_cache,
+            )
             raw_sch = build_raw_schema_block(t["functions"], pyrepr=grp.endswith("_pyrepr"))
             comp_sch = comp_sys[len(SYSTEM_INSTRUCTIONS):]
 
@@ -531,6 +621,22 @@ def main() -> None:
             except Exception:
                 pass
 
+    # Rebuild grand summary across ALL completed bfcl_details_*.csv in out_dir (never clobber prior groups)
+    canonical_order = [
+        "raw", "json_minify", "tscg", "toon", "llmlingua2_r085", "llmlingua2_r055",
+        "promptprism", "rule_only_pyrepr", "promptprism_pyrepr",
+    ]
+    found_files = {p.stem.replace("bfcl_details_", "", 1): p for p in out_dir.glob("bfcl_details_*.csv")}
+    ordered_groups = [g for g in canonical_order if g in found_files] + [
+        g for g in sorted(found_files) if g not in canonical_order
+    ]
+
+    summary_rows = []
+    for grp in ordered_groups:
+        with found_files[grp].open("r", encoding="utf-8", newline="") as f:
+            records = list(csv.DictReader(f))
+        if not records:
+            continue
         n = len(records)
         summary_rows.append({
             "group": grp,
@@ -541,7 +647,7 @@ def main() -> None:
             "schema_cut_cl100k_pct": round(sum(float(r["schema_cut_cl100k_pct"]) for r in records) / n, 2),
             "schema_cut_o200k_pct": round(sum(float(r["schema_cut_o200k_pct"]) for r in records) / n, 2),
             "total_prompt_cut_cl100k_pct": round(sum(float(r["total_prompt_cut_cl100k_pct"]) for r in records) / n, 2),
-            "avg_comp_overhead_ms": round(sum(float(r["comp_overhead_ms"]) for r in records) / n, 2),
+            "avg_comp_overhead_ms": round(sum(float(r["avg_comp_overhead_ms" if "avg_comp_overhead_ms" in r else "comp_overhead_ms"]) for r in records) / n, 2),
             "avg_e2e_latency_sec": round(sum(float(r["e2e_latency_sec"]) for r in records) / n, 3),
         })
 
