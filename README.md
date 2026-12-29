@@ -15,9 +15,9 @@ Multi-turn Tool-Use Agents mix **natural-language policies (`NARRATIVE`)**, **AP
 
 **PromptPrism** refracts mixed prompts into four semantic bands and compresses each modality safely on **pure CPU (`0 MB VRAM`)** with **zero manual ratio tuning**:
 
-- **Higher Accuracy at Deeper Token Cuts**: **`65.3%` Pass@1 (#1)** on 150-task τ²-bench while cutting **`-20.5%` real BPE tokens** (`cl100k_base`)—outperforming uncompressed Raw (`61.3%`) and **every single LLMLingua-2 rate (`0.90 → 0.20`)**.
-- **Domain-Adaptive Automatically**: Compresses JSON-heavy **Retail** by **`-29.7%`** (`70%` Pass@1 vs. LLMLingua-2 `r=0.75`'s `46%` at `-24.8%`) while conservatively protecting dense **Telecom** manuals (`-11.1%`).
-- **2.5×–3.7× Faster Than GPU Baselines on Pure CPU**: `102.3 s` total compression overhead across 150 tasks (`0 MB VRAM`) vs. `260.7–376.8 s` on GPU (`1,705.3 s` on CPU, **`16.7×` faster**).
+- **Higher Accuracy at Deeper Token Cuts (τ²-bench)**: **`65.3%` Pass@1 (#1)** on 150-task multi-turn τ²-bench while cutting **`-20.5%` real BPE tokens** (`cl100k_base`)—outperforming Raw (`61.3%`) and **every LLMLingua-2 rate (`0.90 → 0.20`)**.
+- **-56.2% Schema Tokens & 7.4% Faster E2E (BFCL v3)**: On 200 UC Berkeley BFCL multi-tool tasks, compiling JSON Schemas to TypeScript DSL cuts **`-56.2%` schema tokens** (`+19.0 pp` deeper than `JSON Minify`) with **lossless `94.5%` Strict AST accuracy** (`95.0%` Raw, $p = 1.00$; vs. LLMLingua-2's `45.5%`, $p < 10^{-27}$) and **`-7.4%` faster E2E latency** ($p < 10^{-15}$). On non-standard Python `repr()` schemas, ONNX Int8 recovers **`+20.0%` Strict AST accuracy** (`94.5%` vs. `Rule-Only` `74.5%`, $p = 1.13\times 10^{-10}$) and **`+37.4 pp` deeper token savings**.
+- **2.5×–3.7× Faster Than GPU Baselines on Pure CPU**: `102.3 s` total compression overhead across 150 τ²-bench tasks (`0 MB VRAM`) vs. `260.7–376.8 s` on GPU (`1,705.3 s` on CPU, **`16.7×` faster**).
 
 ---
 
@@ -38,11 +38,24 @@ Multi-turn Tool-Use Agents mix **natural-language policies (`NARRATIVE`)**, **AP
 
 ![Pure CPU vs All GPU Sweep Overhead](results/figures/tau2_sweep_3_overhead_all_rates.png)
 
+### Multi-Tool Schema Compression (UC Berkeley BFCL v3, 200 Tasks)
+
+| Strategy | Strict AST Acc | FuncName Acc | Schema Token Cut (`cl100k`) | Total Prompt Cut | Avg E2E Latency |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Raw (Verbose JSON)** | `95.0%` | `99.0%` | `0.0%` | `0.0%` | `3.21 s` |
+| **JSON Minify (Whitespace Only)** | `93.0%` | `97.5%` | `-37.2%` | `-29.5%` | `2.77 s` |
+| **LLMLingua-2 `r=0.85` / `r=0.55` (GPU)** | **`45.5%` / `40.0%`** | `48.0%` / `45.5%` | `-22.6%` / `-43.8%` | `-18.1%` / `-35.0%` | `4.04 s` / `3.18 s` |
+| **PromptPrism (Pure CPU → TypeScript DSL)** | **`94.5%` ($p=1.00$ vs Raw)** | **`98.5%`** | **`-56.2%` (+19.0 pp vs Minify)** | **`-44.4%`** | **`2.97 s` (-7.4% vs Raw)** |
+| `Rule-Only` (`use_neural=False`, Python `repr`) | **`74.5%`** | `79.5%` | `-6.8%` | `-4.8%` | `3.00 s` |
+| **PromptPrism (`Rule+ONNX`, Python `repr`)** | **`94.5%` (+20.0%, $p=1.1\times 10^{-10}$)** | **`98.5%`** | **`-44.1%` (+37.4 pp)** | **`-32.9%`** | `3.61 s` |
+
+![BFCL v3 Multi-Tool Schema Compression & ONNX Ablation](results/figures/bfcl_schema_compression_benchmark.png)
+
 > **Want the complete experimental breakdown?** See **[`docs/benchmarks.md`](docs/benchmarks.md)** for:
-> - All **10-group sweep results** (`0.90 → 0.20`) & **3-stage failure diagnostics**
+> - Full **BFCL v3 (200 tasks)** + **τ²-bench 10-group sweep (`0.90 → 0.20`)** & **3-stage failure diagnostics**
 > - **71-task common-success intersection** (`-19.3%` latency, `74.6%` win rate vs. `r=0.85`)
-> - **3,700-sample isolated 4-modality ONNX benchmarks** (HumanEval/MBPP, BFCL, WTQ, MeetingBank/VCSUM)
-> - **POS weight & threshold ablation study**, **cross-tokenizer verification (`o200k_base`)**, and **paired statistical significance** (`McNemar`, `Bootstrap 95% CI`, `Wilcoxon`)
+> - **Isolated 4-modality ONNX benchmarks** (`Rule-Only` vs. `Rule + ONNX` on MBPP, BFCL, WTQ, MeetingBank/VCSUM)
+> - **POS weight & neural ablation studies**, **cross-tokenizer verification (`o200k_base`)**, and **paired statistical significance** (`McNemar`, `Bootstrap 95% CI`, `Wilcoxon`)
 
 ---
 
@@ -163,7 +176,11 @@ PromptPrism/
 ├── benchmarks/
 │   ├── quickstart_demo.py           # Zero-dependency quickstart demo
 │   ├── evaluate_token_metrics.py    # Real tokenizer (cl100k / o200k) reduction evaluator
+│   ├── ablation_rule_vs_onnx.py     # Pure-CPU Rule-Only vs. Rule+ONNX ablation suite
 │   ├── sample_docs/                 # Multi-format sample benchmark documents (DOCX/ODT/XLSX/TXT)
+│   ├── bfcl/
+│   │   ├── run_bfcl_schema_benchmark.py            # UC Berkeley BFCL v3 multi-tool end-to-end benchmark
+│   │   └── plot_bfcl_charts.py                     # BFCL 300 DPI figure & paired statistical significance
 │   ├── tau2/
 │   │   ├── run_unified_5groups.py                  # Unified 5-group τ²-bench harness (real token reduction)
 │   │   ├── run_llmlingua2_rate_sweep.py            # Multi-rate LLMLingua-2 sweep harness (0.90 -> 0.20)
@@ -172,19 +189,22 @@ PromptPrism/
 │   │   ├── plot_tau2_charts.py                     # 300 DPI main & ablation bar chart generator
 │   │   ├── plot_rate_sweep_charts.py               # 300 DPI publication figure generator (all 8 figures)
 │   │   └── analyze_success_metrics.py
-│   └── onnx_tagger/
-│       ├── compare_code_onnx.py     # HumanEval + MBPP benchmark
-│       ├── compare_schema_onnx.py   # Berkeley BFCL benchmark
-│       ├── compare_data_onnx.py     # Stanford WTQ benchmark
-│       ├── compare_narrative_onnx.py# MeetingBank + VCSUM benchmark
-│       └── plot_onnx_benchmarks.py
+│   ├── onnx_tagger/
+│   │   ├── compare_code_onnx.py                  # HumanEval + MBPP benchmark
+│   │   ├── compare_schema_onnx.py                # Berkeley BFCL benchmark
+│   │   ├── compare_data_onnx.py                  # Stanford WTQ benchmark
+│   │   ├── compare_narrative_onnx.py             # MeetingBank + VCSUM benchmark
+│   │   ├── compare_rule_vs_onnx_4modalities.py   # 4-modality Rule-Only vs. Rule+ONNX ablation
+│   │   └── plot_onnx_benchmarks.py
 ├── models/
 │   └── prompt_boundary_tagger/      # Pretrained ONNX Int8 weights (tracked via Git LFS)
 ├── results/
 │   ├── figures/                     # Publication-grade 300 DPI benchmark figures
 │   ├── token_metrics_summary.csv    # Real tokenizer (cl100k / o200k) reduction summary on policies & docs
-│   ├── tau2_qwen27b_iq4/            # τ²-bench summaries, rate calibration (0.79–0.85), policy snapshots, real-token audit & stats
-│   └── onnx_tagger/                 # ONNX tagger summary CSVs
+│   ├── bfcl_qwen27b-iq4_latest/     # BFCL v3 200-task multi-tool results & paired stats
+│   ├── tau2_qwen27b_iq4/            # τ²-bench summaries, rule_only ablation, real-token audit & stats
+│   ├── ablation_rule_vs_onnx/       # Pure-CPU non-standard payload ablation reports
+│   └── onnx_tagger/                 # ONNX tagger & 4-modality ablation summary CSVs
 ├── scripts/
 │   ├── setup_env.sh                 # One-command Conda setup (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
 │   └── setup_ollama_model.sh        # One-command Ollama + GGUF download + qwen27b-iq4 model builder

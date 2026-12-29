@@ -11,7 +11,8 @@
 4. [消融實驗：詞性先驗權重（POS）與門檻連動驗證](#4-消融實驗詞性先驗權重pos-weights與門檻連動驗證)
 5. [LLMLingua-2 全倍率掃描（0.90 → 0.20）與三階段失敗診斷](#5-llmlingua-2-全倍率掃描對比090--020共-10-組策略)
 6. [跨 Tokenizer 覆核（cl100k vs. o200k）與配對統計顯著性檢定](#6-跨-tokenizer-驗證與配對統計顯著性檢定v31-嚴謹驗證)
-7. [完整評測與訓練重現指令](#7-重現評測驗證與訓練)
+7. [多工具 Schema 壓縮端到端評測（UC Berkeley BFCL v3，200 題）](#7-多工具-schema-壓縮端到端評測uc-berkeley-bfcl-v3200-題)
+8. [完整評測與訓練重現指令](#8-重現評測驗證與訓練)
 
 ---
 
@@ -148,6 +149,15 @@
 
 - **雙模式工程部署洞察**：於標準 JSON 為主的電商場域，純規則快路徑即能以 `0.52 秒` 總開銷打平最高準確率（`70.0%`），且全域 `Rule-Only` 同題延遲已顯著快於 GPU 版 LLMLingua-2 `r=0.85` 達 **`-25.1%`**（`320.9 秒` vs. `428.3 秒`，Wilcoxon $p = 5 \times 10^{-6}$）。開啟純 CPU ONNX Int8 後，進一步將 **航空與電信成功率各推升 `+4.0%`**（電信單挑 `2 勝 0 敗` 零退化並反超 Raw），同時將非標準自訂物件保護率由 **`0.0%` 拉升至 `100.0%`**。
 
+**（c）四模態公開資料集 `Rule-Only` vs. `Rule + ONNX` 隔離消融（各 N=200）**——完整報表見 [`results/onnx_tagger/rule_vs_onnx_4modalities_report.txt`](../results/onnx_tagger/rule_vs_onnx_4modalities_report.txt)：
+
+| 公開隔離資料集（各 N=200） | 模式 | 結構識別率 | 必填鍵／表頭完整率 | 真實 Token 削減 (`cl100k`) | 平均 CPU ms |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `SCHEMA_BFCL_JSON`（標準 JSON） | `Rule-Only` / `Rule+ONNX` | `100.0%` / `100.0%` | `100.0%` / `100.0%` | `-49.41%` / `-49.41%` | `1.1` / `1.2` |
+| `SCHEMA_BFCL_PyRepr`（Python `repr`） | `Rule-Only` → **`Rule+ONNX`** | `0.0%` → **`100.0%`** | `55.5%` → **`100.0%`** | `-8.42%` → **`-38.11%`** | `3.1` → `90.1` |
+| `DATA_WTQ_JSON`（標準 JSON） | `Rule-Only` / `Rule+ONNX` | `100.0%` / `100.0%` | `100.0%` / `100.0%` | `-51.85%` / `-51.85%` | `1.4` / `1.4` |
+| `DATA_WTQ_PyRepr`（Python `repr`） | `Rule-Only` → **`Rule+ONNX`** | `0.0%` → **`99.5%`** | `85.5%` → **`99.5%`** | `-2.09%` → **`-43.68%`** | `4.7` → `126.9` |
+
 ---
 
 ### 5. LLMLingua-2 全倍率掃描對比（`0.90 → 0.20`，共 10 組策略）
@@ -215,7 +225,35 @@
 
 ---
 
-### 7. 重現評測、驗證與訓練
+### 7. 多工具 Schema 壓縮端到端評測（UC Berkeley BFCL v3，200 題）
+
+為驗證 PromptPrism 之 **`SCHEMA → TypeScript DSL`** 編譯器與 **ONNX Int8 非標準容錯機制** 在重度多工具規格場景下的端到端效益，我們於 `qwen27b-iq4:latest`（`temperature=0`, `think=False`）實測全部 **200 題 UC Berkeley 官方 `BFCL_v3_multiple` 多工具評測**，嚴格依據官方 `possible_answer` AST 參數規範計分（完整報表見 [`results/bfcl_qwen27b-iq4_latest/`](../results/bfcl_qwen27b-iq4_latest/)）：
+
+| 實驗策略（BFCL v3 `multiple`, N=200） | Valid JSON | FuncName | **Strict AST 準確率** | **Schema Token 削減 (`cl100k` / `o200k`)** | **總 Prompt 削減** | 壓縮開銷 | **平均端到端耗時** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`raw`（原始冗長 JSON）** | `100.0%` | `99.0%` | `95.0%` | `0.0%` / `0.0%` | `0.0%` | `0.0 ms` | `3.21 秒` |
+| **`json_minify`（僅去空白）** | `98.5%` | `97.5%` | `93.0%` | `-37.2%` / `-37.0%` | `-29.5%` | `0.1 ms` | `2.77 秒` |
+| **`llmlingua2_r085`（GPU）** | `100.0%` | `48.0%` | **`45.5%`** | `-22.6%` / `-22.7%` | `-18.1%` | `980.4 ms` | `4.04 秒` |
+| **`llmlingua2_r055`（GPU）** | `100.0%` | `45.5%` | **`40.0%`** | `-43.8%` / `-43.8%` | `-35.0%` | `68.5 ms` | `3.18 秒` |
+| **`promptprism`（純 CPU → TS DSL）** | **`100.0%`** | **`98.5%`** | **`94.5%`** | **`-56.2%` / `-56.1%`** | **`-44.4%`** | **`9.6 ms`** | **`2.97 秒`（快 -7.4%）** |
+| **`rule_only_pyrepr`（無 ONNX）** | `99.5%` | `79.5%` | **`74.5%`** | `-6.8%` / `-6.6%` | `-4.8%` | `8.8 ms` | `3.00 秒` |
+| **`promptprism_pyrepr`（含 ONNX）** | **`100.0%`** | **`98.5%`** | **`94.5%`** | **`-44.1%` / `-44.1%`** | **`-32.9%`** | `644.9 ms` | `3.61 秒` |
+
+#### BFCL v3 配對統計顯著性檢定（N = 200，[`bfcl_statistical_significance.csv`](../results/bfcl_qwen27b-iq4_latest/bfcl_statistical_significance.csv)）
+
+| 配對比較 | ΔStrict AST (95% CI) | 逐題單挑（`n10` / `n01`） | McNemar 精確 $p$ | 端到端延遲差（Wilcoxon $p$） |
+| :--- | :---: | :---: | :---: | :---: |
+| **`promptprism` vs. `raw`** | `-0.5% [-1.5, +0.0]` | `0 / 1` *(僅差 1 題)* | `1.000` *(無損)* | **`-7.4% (p = 1.03e-16 ***)`** |
+| **`promptprism` vs. `json_minify`** | `+1.5% [-0.5, +4.0]` | `4 / 1` | `0.375` *(多省 +19.0 pp)* | `+7.4% (p = 2.48e-14)` |
+| **`promptprism` vs. `llmlingua2_r085`** | **`+49.0% [+42.0, +56.0]`** | **`99 / 1`** | **`1.59e-28 (***)`** | **`-26.5% (p = 3.75e-10 ***)`** |
+| **`promptprism` vs. `llmlingua2_r055`** | **`+54.5% [+47.5, +61.5]`** | **`110 / 1`** | **`8.63e-32 (***)`** | **`-6.6% (p = 3.71e-4 ***)`** |
+| **`promptprism_pyrepr` vs. `rule_only_pyrepr`** | **`+20.0% [+14.0, +26.0]`** | **`42 / 2`** | **`1.13e-10 (***)`** | `+20.3% (多省 +37.4 pp)` |
+
+![BFCL v3 Multi-Tool Schema Compression & ONNX Ablation](../results/figures/bfcl_schema_compression_benchmark.png)
+
+---
+
+### 8. 重現評測、驗證與訓練
 
 ```bash
 conda activate PromptPrism
@@ -224,18 +262,23 @@ conda activate PromptPrism
 python tests/test_v31_fixes.py
 python benchmarks/evaluate_token_metrics.py
 python benchmarks/ablation_rule_vs_onnx.py
+python benchmarks/onnx_tagger/compare_rule_vs_onnx_4modalities.py --max-per-mod 200
 
-# 2. τ²-bench 1 題冒煙測試與完整評測腳本
+# 2. BFCL v3 多工具 Schema 端到端評測（200 題）與繪圖
+python benchmarks/bfcl/run_bfcl_schema_benchmark.py --groups raw json_minify llmlingua2_r085 llmlingua2_r055 promptprism rule_only_pyrepr promptprism_pyrepr --categories multiple --tasks 200 --model qwen27b-iq4:latest
+python benchmarks/bfcl/plot_bfcl_charts.py
+
+# 3. τ²-bench 1 題冒煙測試與完整評測腳本
 python benchmarks/tau2/run_unified_5groups.py --groups calibrated_60_40 --domains retail --tasks 1 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups main3 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups ablation2 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups rule_only --model qwen27b-iq4:latest
 python benchmarks/tau2/run_llmlingua2_rate_sweep.py --model qwen27b-iq4:latest
 
-# 3. 由結果摘要 CSV 一鍵重繪全部 8 張正式圖表
+# 4. 由結果摘要 CSV 一鍵重繪全部 8 張 τ²-bench 正式圖表
 python benchmarks/tau2/plot_rate_sweep_charts.py
 
-# 4. 由內建精選訓練池（12,294 筆）重新訓練並匯出 ONNX Int8 模型
+# 5. 由內建精選訓練池（12,294 筆）重新訓練並匯出 ONNX Int8 模型
 python training/tagger/2_build_dataset.py
 python training/tagger/3_train.py
 python training/tagger/5_export_onnx.py

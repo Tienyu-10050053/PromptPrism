@@ -1,0 +1,7 @@
+reference_group,baseline_group,n_tasks,ref_strict_ast_pct,base_strict_ast_pct,delta_ast_pp,delta_ci95_low,delta_ci95_high,both_pass_n11,ref_only_n10,base_only_n01,both_fail_n00,mcnemar_exact_p,ast_significance,ref_e2e_s,base_e2e_s,e2e_delta_pct,wilcoxon_e2e_p
+promptprism,raw,200,94.5,95.0,-0.5,-1.5,0.0,189,0,1,10,1.000e+00,n.s.,2.972,3.209,-7.38,1.034e-16
+promptprism,json_minify,200,94.5,93.0,1.5,-0.5,4.0,185,4,1,10,3.750e-01,n.s.,2.972,2.766,7.43,2.478e-14
+promptprism,llmlingua2_r085,200,94.5,45.5,49.0,42.0,56.0,90,99,1,10,1.593e-28,*** (p < 0.001),2.972,4.042,-26.48,3.748e-10
+promptprism,llmlingua2_r055,200,94.5,40.0,54.5,47.5,61.5,79,110,1,10,8.628e-32,*** (p < 0.001),2.972,3.183,-6.63,3.711e-04
+promptprism_pyrepr,rule_only_pyrepr,200,94.5,74.5,20.0,14.5,26.0,147,42,2,9,1.127e-10,*** (p < 0.001),3.607,2.998,20.3,2.931e-32
+promptprism_pyrepr,raw,200,94.5,95.0,-0.5,-1.5,0.0,189,0,1,10,1.000e+00,n.s.,3.607,3.209,12.41,2.109e-27

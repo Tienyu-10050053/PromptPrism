@@ -15,9 +15,9 @@
 
 **PromptPrism** 如稜鏡般將混雜輸入拆解為四大模態並分流壓縮，全程運行於 **純 CPU（`0 MB VRAM`）** 且 **免人工設定壓縮率**：
 
-- **壓縮更深、準確率反奪第一**：於 τ²-bench 150 題實測節省 **`-20.5%` 真實 BPE Token**（`cl100k_base`），任務成功率達 **`65.3%`（#1）**——勝過未壓縮原版（`61.3%`）與 **全部 7 組 LLMLingua-2 倍率（`0.90 → 0.20`）**。
-- **依資訊密度全自動調整**：JSON 密集的 **電商領域** 自動壓縮 **`-29.7%`**（Pass@1 **`70%`**，遠超壓縮較淺的 LLMLingua-2 `r=0.75` 之 `46%` / `-24.8%`）；高密度 **電信排障手冊** 則自動收斂至 **`-11.1%`** 避免誤傷。
-- **純 CPU 完勝所有 GPU 對照組**：150 題總壓縮開銷僅 **`102.3 秒`（0 MB VRAM）**，比 GPU 版 LLMLingua-2（`260.7–376.8 秒`）快 **`2.5×–3.7×`**，比 CPU 版（`1,705.3 秒`）快 **`16.7×`**。
+- **多輪 Agent 壓縮更深、準確率第一（τ²-bench）**：於 150 題實測節省 **`-20.5%` 真實 BPE Token**（`cl100k_base`），任務成功率達 **`65.3%`（#1）**——勝過未壓縮原版（`61.3%`）與 **全部 7 組 LLMLingua-2 倍率（`0.90 → 0.20`）**。
+- **重度多工具 Schema 狂省 `-56.2%` 且端到端反快 `-7.4%`（BFCL v3）**：於 UC Berkeley BFCL 200 題將 JSON Schema 編譯為 TypeScript DSL，比 `JSON Minify` 再多省 **`+19.0 pp`**，Strict AST 準確率維持無損 **`94.5%`**（原版 `95.0%`，$p=1.00$；LLMLingua-2 慘跌至 `45.5%`，$p<10^{-27}$）且端到端快 **`-7.4%`**（$p<10^{-15}$）；面對非標準 Python `repr()` 格式，ONNX Int8 救回 **`+20.0%` 準確率**（`94.5%` vs. `Rule-Only` `74.5%`，$p=1.13\times 10^{-10}$）與 **`+37.4 pp`** 壓縮率。
+- **純 CPU 完勝所有 GPU 對照組**：τ²-bench 150 題總壓縮開銷僅 **`102.3 秒`（0 MB VRAM）**，比 GPU 版 LLMLingua-2（`260.7–376.8 秒`）快 **`2.5×–3.7×`**，比 CPU 版（`1,705.3 秒`）快 **`16.7×`**。
 
 ---
 
@@ -38,11 +38,24 @@
 
 ![Pure CPU vs All GPU Sweep Overhead](results/figures/tau2_sweep_3_overhead_all_rates.png)
 
+### 多工具 Schema 壓縮實測（UC Berkeley BFCL v3，200 題）
+
+| 實驗策略 | Strict AST 準確率 | FuncName 準確率 | Schema Token 削減 (`cl100k`) | 總 Prompt 削減 | 平均端到端耗時 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Raw（原始冗長 JSON）** | `95.0%` | `99.0%` | `0.0%` | `0.0%` | `3.21 秒` |
+| **JSON Minify（僅去空白）** | `93.0%` | `97.5%` | `-37.2%` | `-29.5%` | `2.77 秒` |
+| **LLMLingua-2 `r=0.85` / `r=0.55`（GPU）** | **`45.5%` / `40.0%`** | `48.0%` / `45.5%` | `-22.6%` / `-43.8%` | `-18.1%` / `-35.0%` | `4.04 秒` / `3.18 秒` |
+| **PromptPrism（純 CPU → TypeScript DSL）** | **`94.5%`（vs Raw $p=1.00$）** | **`98.5%`** | **`-56.2%`（勝 Minify +19.0 pp）** | **`-44.4%`** | **`2.97 秒`（較 Raw 快 -7.4%）** |
+| `Rule-Only`（無 ONNX，Python `repr`） | **`74.5%`** | `79.5%` | `-6.8%` | `-4.8%` | `3.00 秒` |
+| **PromptPrism（含 ONNX，Python `repr`）** | **`94.5%`（+20.0%, $p=1.1\times 10^{-10}$）** | **`98.5%`** | **`-44.1%`（+37.4 pp）** | **`-32.9%`** | `3.61 秒` |
+
+![BFCL v3 Multi-Tool Schema Compression & ONNX Ablation](results/figures/bfcl_schema_compression_benchmark.png)
+
 > **想查看完整詳細實驗數據與統計檢定？** 請見 **[`docs/benchmarks_zh-TW.md`](docs/benchmarks_zh-TW.md)**，完整收錄：
-> - **全部 10 組全倍率掃描表**（`0.90 → 0.20`）與 **三階段失敗機制診斷**
+> - **BFCL v3（200 題）完整 7 組報表**、**τ²-bench 全部 10 組全倍率掃描（`0.90 → 0.20`）** 與 **三階段失敗機制診斷**
 > - **71 題共同成功交集分析**（同題耗時快 `-19.3%`、對 `r=0.85` 勝率 `74.6%`）
-> - **ONNX 邊界分類器 3,700 題四大模態隔離評測**（HumanEval/MBPP、BFCL、WTQ、MeetingBank/VCSUM）
-> - **POS 權重與門檻連動消融實驗**、**跨 Tokenizer（`o200k_base`）覆核** 與 **配對統計顯著性檢定**（`McNemar`、`Bootstrap 95% CI`、`Wilcoxon`）
+> - **四模態隔離評測與 `Rule-Only` vs. `Rule + ONNX` 消融**（MBPP、BFCL、WTQ、MeetingBank/VCSUM）
+> - **POS 權重與門檻連動消融**、**跨 Tokenizer（`o200k_base`）覆核** 與 **配對統計顯著性檢定**（`McNemar`、`Bootstrap 95% CI`、`Wilcoxon`）
 
 ---
 
@@ -163,7 +176,11 @@ PromptPrism/
 ├── benchmarks/
 │   ├── quickstart_demo.py           # 獨立快速體驗腳本
 │   ├── evaluate_token_metrics.py    # 真實 Tokenizer (cl100k / o200k) 節省率評測腳本
+│   ├── ablation_rule_vs_onnx.py     # 純 CPU Rule-Only vs. Rule+ONNX 消融套件
 │   ├── sample_docs/                 # 多格式基準測試樣本文件 (DOCX/ODT/XLSX/TXT)
+│   ├── bfcl/
+│   │   ├── run_bfcl_schema_benchmark.py            # UC Berkeley BFCL v3 多工具端到端評測腳本
+│   │   └── plot_bfcl_charts.py                     # BFCL 300 DPI 主打圖與配對統計檢定生成
 │   ├── tau2/
 │   │   ├── run_unified_5groups.py                  # τ²-bench 五組統一評測腳本（全面採真實 Token 壓縮率）
 │   │   ├── run_llmlingua2_rate_sweep.py            # LLMLingua-2 多壓縮率掃描腳本 (0.90 -> 0.20)
@@ -173,18 +190,21 @@ PromptPrism/
 │   │   ├── plot_rate_sweep_charts.py               # 300 DPI 正式實驗圖表生成（全部 8 張圖）
 │   │   └── analyze_success_metrics.py
 │   └── onnx_tagger/
-│       ├── compare_code_onnx.py     # HumanEval + MBPP 評測
-│       ├── compare_schema_onnx.py   # Berkeley BFCL 評測
-│       ├── compare_data_onnx.py     # Stanford WTQ 評測
-│       ├── compare_narrative_onnx.py# MeetingBank + VCSUM 評測
+│       ├── compare_code_onnx.py                  # HumanEval + MBPP 評測
+│       ├── compare_schema_onnx.py                # Berkeley BFCL 評測
+│       ├── compare_data_onnx.py                  # Stanford WTQ 評測
+│       ├── compare_narrative_onnx.py             # MeetingBank + VCSUM 評測
+│       ├── compare_rule_vs_onnx_4modalities.py   # 四模態 Rule-Only vs. Rule+ONNX 隔離消融
 │       └── plot_onnx_benchmarks.py
 ├── models/
 │   └── prompt_boundary_tagger/      # 預訓練 ONNX Int8 推論權重（由 Git LFS 追蹤）
 ├── results/
 │   ├── figures/                     # 300 DPI 正式實驗圖表
 │   ├── token_metrics_summary.csv    # 靜態政策與樣本文件之真實 Token (cl100k / o200k) 節省率報表
-│   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要、倍率校準 (0.79–0.85)、政策快照、真實 Token 與統計檢定報表
-│   └── onnx_tagger/                 # ONNX 標註器摘要 CSV
+│   ├── bfcl_qwen27b-iq4_latest/     # BFCL v3 200 題多工具評測報表與配對統計檢定
+│   ├── tau2_qwen27b_iq4/            # τ²-bench 摘要、rule_only 消融、真實 Token 與統計檢定報表
+│   ├── ablation_rule_vs_onnx/       # 純 CPU 非標準結構消融報表
+│   └── onnx_tagger/                 # ONNX 標註器與四模態消融摘要 CSV
 ├── scripts/
 │   ├── setup_env.sh                 # 一鍵 Conda 環境建置腳本 (Linux / WSL2 / NVIDIA DGX & DGX Spark ARM64)
 │   └── setup_ollama_model.sh        # 一鍵安裝 Ollama、下載 GGUF 與建立 qwen27b-iq4 模型

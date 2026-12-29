@@ -11,7 +11,8 @@
 4. [Ablation Study: POS Prior Weights & Threshold Coupling](#4-ablation-study-pos-prior-weights--threshold-coupling)
 5. [Full 10-Group Multi-Rate Sweep (0.90 → 0.20) & 3-Stage Failure Diagnostics](#5-full-multi-rate-sweep-promptprism-vs-7-llmlingua-2-ratios-090--020)
 6. [Cross-Tokenizer Verification (cl100k vs. o200k) & Paired Statistical Significance](#6-cross-tokenizer-verification--paired-statistical-significance-v31-audit)
-7. [Reproducing Benchmarks & Training](#7-reproducing-benchmarks-verification--training)
+7. [Multi-Tool Schema Compression End-to-End Benchmark (UC Berkeley BFCL v3, 200 Tasks)](#7-multi-tool-schema-compression-end-to-end-benchmark-uc-berkeley-bfcl-v3-200-tasks)
+8. [Reproducing Benchmarks & Training](#8-reproducing-benchmarks-verification--training)
 
 ---
 
@@ -148,6 +149,15 @@ To verify why the `~97.7 MB` CPU ONNX Int8 boundary tagger is necessary beyond d
 
 - **Dual-Mode Engineering Takeaway**: On clean JSON workloads (Retail), the deterministic Fast-Path alone matches full accuracy (`70.0%`) in `0.52 s` total—and even `Rule-Only` globally beats GPU LLMLingua-2 `r=0.85` latency by **`-25.1%`** (`320.9 s` vs. `428.3 s`, Wilcoxon $p = 5\times10^{-6}$). Adding the `0 MB VRAM` ONNX Int8 slow-path pushes **Airline and Telecom up `+4.0%` each** (`2-0` with zero regressions in Telecom, beating Raw `42% → 44%`) and raises non-standard payload integrity from **`0.0% → 100.0%`**.
 
+**(c) 4-Modality Isolated `Rule-Only` vs. `Rule + ONNX` Ablation (N=200 per modality)** — full report in [`results/onnx_tagger/rule_vs_onnx_4modalities_report.txt`](../results/onnx_tagger/rule_vs_onnx_4modalities_report.txt):
+
+| Isolated Dataset (N=200 each) | Mode | Structure Detected % | Required Keys / Headers Intact | Real Token Cut (`cl100k`) | Avg CPU ms |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `SCHEMA_BFCL_JSON` (Standard JSON) | `Rule-Only` / `Rule+ONNX` | `100.0%` / `100.0%` | `100.0%` / `100.0%` | `-49.41%` / `-49.41%` | `1.1` / `1.2` |
+| `SCHEMA_BFCL_PyRepr` (Python `repr`) | `Rule-Only` → **`Rule+ONNX`** | `0.0%` → **`100.0%`** | `55.5%` → **`100.0%`** | `-8.42%` → **`-38.11%`** | `3.1` → `90.1` |
+| `DATA_WTQ_JSON` (Standard JSON) | `Rule-Only` / `Rule+ONNX` | `100.0%` / `100.0%` | `100.0%` / `100.0%` | `-51.85%` / `-51.85%` | `1.4` / `1.4` |
+| `DATA_WTQ_PyRepr` (Python `repr`) | `Rule-Only` → **`Rule+ONNX`** | `0.0%` → **`99.5%`** | `85.5%` → **`99.5%`** | `-2.09%` → **`-43.68%`** | `4.7` → `126.9` |
+
 ---
 
 ### 5. Full Multi-Rate Sweep: PromptPrism vs. 7 LLMLingua-2 Ratios (`0.90 → 0.20`)
@@ -215,27 +225,60 @@ Full 14-group table (including fine-grained calibration rates `0.84 / 0.82 / 0.8
 
 ---
 
-### 7. Reproducing Benchmarks, Verification & Training
+### 7. Multi-Tool Schema Compression End-to-End Benchmark (UC Berkeley BFCL v3, 200 Tasks)
+
+To evaluate PromptPrism's **`SCHEMA → TypeScript DSL`** compiler and **ONNX Int8 neural fallback** under schema-heavy multi-tool disambiguation, we benchmarked all **200 official UC Berkeley `BFCL_v3_multiple` tasks** on `qwen27b-iq4:latest` (`temperature=0`, `think=False`), graded strictly against official BFCL `possible_answer` AST specifications (full CSVs in [`results/bfcl_qwen27b-iq4_latest/`](../results/bfcl_qwen27b-iq4_latest/)):
+
+| Strategy (BFCL v3 `multiple`, N=200) | Valid JSON | FuncName Acc | **Strict AST Acc** | **Schema Token Cut (`cl100k` / `o200k`)** | **Total Prompt Cut** | Comp Overhead | **Avg E2E Latency** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`raw` (Verbose JSON)** | `100.0%` | `99.0%` | `95.0%` | `0.0%` / `0.0%` | `0.0%` | `0.0 ms` | `3.21 s` |
+| **`json_minify` (Whitespace Only)** | `98.5%` | `97.5%` | `93.0%` | `-37.2%` / `-37.0%` | `-29.5%` | `0.1 ms` | `2.77 s` |
+| **`llmlingua2_r085` (GPU)** | `100.0%` | `48.0%` | **`45.5%`** | `-22.6%` / `-22.7%` | `-18.1%` | `980.4 ms` | `4.04 s` |
+| **`llmlingua2_r055` (GPU)** | `100.0%` | `45.5%` | **`40.0%`** | `-43.8%` / `-43.8%` | `-35.0%` | `68.5 ms` | `3.18 s` |
+| **`promptprism` (Pure CPU → TS DSL)** | **`100.0%`** | **`98.5%`** | **`94.5%`** | **`-56.2%` / `-56.1%`** | **`-44.4%`** | **`9.6 ms`** | **`2.97 s` (-7.4% vs Raw)** |
+| **`rule_only_pyrepr` (`use_neural=False`)** | `99.5%` | `79.5%` | **`74.5%`** | `-6.8%` / `-6.6%` | `-4.8%` | `8.8 ms` | `3.00 s` |
+| **`promptprism_pyrepr` (`Rule + ONNX`)** | **`100.0%`** | **`98.5%`** | **`94.5%`** | **`-44.1%` / `-44.1%`** | **`-32.9%`** | `644.9 ms` | `3.61 s` |
+
+#### Paired Statistical Significance on BFCL v3 (N = 200, [`bfcl_statistical_significance.csv`](../results/bfcl_qwen27b-iq4_latest/bfcl_statistical_significance.csv))
+
+| Comparison | ΔStrict AST (95% CI) | Head-to-Head (`n10` / `n01`) | McNemar Exact $p$ | E2E Latency Δ (Wilcoxon $p$) |
+| :--- | :---: | :---: | :---: | :---: |
+| **`promptprism` vs. `raw`** | `-0.5% [-1.5, +0.0]` | `0 / 1` *(only 1 diff!)* | `1.000` *(lossless)* | **`-7.4% (p = 1.03e-16 ***)`** |
+| **`promptprism` vs. `json_minify`** | `+1.5% [-0.5, +4.0]` | `4 / 1` | `0.375` *(+19.0 pp deeper cut)* | `+7.4% (p = 2.48e-14)` |
+| **`promptprism` vs. `llmlingua2_r085`** | **`+49.0% [+42.0, +56.0]`** | **`99 / 1`** | **`1.59e-28 (***)`** | **`-26.5% (p = 3.75e-10 ***)`** |
+| **`promptprism` vs. `llmlingua2_r055`** | **`+54.5% [+47.5, +61.5]`** | **`110 / 1`** | **`8.63e-32 (***)`** | **`-6.6% (p = 3.71e-4 ***)`** |
+| **`promptprism_pyrepr` vs. `rule_only_pyrepr`** | **`+20.0% [+14.0, +26.0]`** | **`42 / 2`** | **`1.13e-10 (***)`** | `+20.3% (+37.4 pp deeper cut)` |
+
+![BFCL v3 Multi-Tool Schema Compression & ONNX Ablation](../results/figures/bfcl_schema_compression_benchmark.png)
+
+---
+
+### 8. Reproducing Benchmarks, Verification & Training
 
 ```bash
 conda activate PromptPrism
 
-# 1. Unit tests, real tokenizer evaluation & Rule-Only vs. Rule+ONNX CPU ablation
+# 1. Unit tests, real tokenizer evaluation & Rule-Only vs. Rule+ONNX CPU ablations
 python tests/test_v31_fixes.py
 python benchmarks/evaluate_token_metrics.py
 python benchmarks/ablation_rule_vs_onnx.py
+python benchmarks/onnx_tagger/compare_rule_vs_onnx_4modalities.py --max-per-mod 200
 
-# 2. τ²-bench smoke test & full evaluation harnesses
+# 2. BFCL v3 multi-tool schema benchmark (200 tasks) & figure generation
+python benchmarks/bfcl/run_bfcl_schema_benchmark.py --groups raw json_minify llmlingua2_r085 llmlingua2_r055 promptprism rule_only_pyrepr promptprism_pyrepr --categories multiple --tasks 200 --model qwen27b-iq4:latest
+python benchmarks/bfcl/plot_bfcl_charts.py
+
+# 3. τ²-bench smoke test & full evaluation harnesses
 python benchmarks/tau2/run_unified_5groups.py --groups calibrated_60_40 --domains retail --tasks 1 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups main3 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups ablation2 --model qwen27b-iq4:latest
 python benchmarks/tau2/run_unified_5groups.py --groups rule_only --model qwen27b-iq4:latest
 python benchmarks/tau2/run_llmlingua2_rate_sweep.py --model qwen27b-iq4:latest
 
-# 3. Regenerate all 8 publication figures from tracked summary CSVs
+# 4. Regenerate all 8 τ²-bench publication figures from tracked summary CSVs
 python benchmarks/tau2/plot_rate_sweep_charts.py
 
-# 4. Retrain & export ONNX Int8 boundary tagger from tracked training pools (12,294 samples)
+# 5. Retrain & export ONNX Int8 boundary tagger from tracked training pools (12,294 samples)
 python training/tagger/2_build_dataset.py
 python training/tagger/3_train.py
 python training/tagger/5_export_onnx.py
