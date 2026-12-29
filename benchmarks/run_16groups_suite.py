@@ -17,14 +17,14 @@ groups (e.g., existing BFCL and tau2-bench runs) are skipped automatically unles
 selects specific domains.
 
 Examples:
-  # 1) Run the 3 fast single-turn domains (~2.5-3 hours total on RTX 4000):
+  # 1) Run ALL 16 groups (4 domains x 4 strategies) end-to-end on RTX 4000 (auto-resumes completed tasks):
+  python benchmarks/run_16groups_suite.py --model qwen27b-iq4:latest
+
+  # 2) Run only the 3 fast single-turn domains first (~2.5-3 hours total):
   python benchmarks/run_16groups_suite.py --domains bfcl wtq coding --model qwen27b-iq4:latest
 
-  # 2) Run tau2-bench Observation Masking overnight:
+  # 3) Run only tau2-bench (e.g., all 4 groups, or just --tau2-groups observation_masking):
   python benchmarks/run_16groups_suite.py --domains tau2 --model qwen27b-iq4:latest
-
-  # 3) Run all 4 domains (16 groups) end-to-end:
-  python benchmarks/run_16groups_suite.py --domains bfcl wtq coding tau2 --model qwen27b-iq4:latest
 
   # 4) Aggregate all currently completed results into one 16-group master table (no GPU needed):
   python benchmarks/run_16groups_suite.py --aggregate-only --model qwen27b-iq4:latest
@@ -48,14 +48,16 @@ def _safe_tag(model: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", model).strip("_")
 
 
-def _run_cmd(cmd: List[str], label: str) -> None:
+def _run_cmd(cmd: List[str], label: str, extra_env: Optional[Dict[str, str]] = None) -> None:
     print("\n" + "=" * 96, flush=True)
     print(f">>> [16-Group Suite] Launching: {label}", flush=True)
     print(f">>> Command: {' '.join(cmd)}", flush=True)
     print("=" * 96, flush=True)
     env = os.environ.copy()
-    env.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
-    env.setdefault("CUDA_VISIBLE_DEVICES", "0")
+    env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+    env["CUDA_VISIBLE_DEVICES"] = "0"
+    if extra_env:
+        env.update(extra_env)
     subprocess.run(cmd, cwd=str(PROJECT_ROOT), env=env, check=True)
 
 
@@ -269,16 +271,22 @@ def main() -> None:
     parser.add_argument(
         "--domains",
         nargs="+",
-        default=["bfcl", "wtq", "coding"],
+        default=["bfcl", "wtq", "coding", "tau2"],
         choices=["bfcl", "wtq", "coding", "tau2"],
-        help="Domains to execute in order (default: fast single-turn bfcl wtq coding; add tau2 for overnight)",
+        help="Domains to execute in order (default: all 4 domains = 16 groups)",
     )
     parser.add_argument("--model", type=str, default="qwen27b-iq4:latest")
     parser.add_argument("--bfcl-tasks", type=int, default=200)
     parser.add_argument("--wtq-tasks", type=int, default=300)
     parser.add_argument("--coding-tasks", type=int, default=150)
     parser.add_argument("--tau2-tasks", type=int, default=50, help="Tasks per domain in tau2-bench (50 x 3 = 150)")
-    parser.add_argument("--tau2-groups", nargs="+", default=["observation_masking"], help="tau2 groups to run (default: missing observation_masking)")
+    parser.add_argument(
+        "--tau2-groups",
+        nargs="+",
+        default=["raw", "llmlingua2", "observation_masking", "calibrated_60_40"],
+        help="tau2 groups to run (default: all 4 core groups; pass 'observation_masking' to only add the missing group)",
+    )
+    parser.add_argument("--llmlingua-rate", type=str, default="0.85", help="LLMLingua-2 rate for tau2-bench (default: 0.85)")
     parser.add_argument("--tscg-dir", type=str, default=os.getenv("TSCG_DIR", str(Path.home() / "runLLM" / "baselines" / "tscg")))
     parser.add_argument(
         "--longcodezip-python",
@@ -332,6 +340,7 @@ def main() -> None:
                     "--model", args.model,
                 ],
                 f"Domain 4: tau2-bench Multi-Turn Agent ({', '.join(args.tau2_groups)})",
+                extra_env={"LLMLINGUA_RATE": str(args.llmlingua_rate)},
             )
 
     aggregate_16groups(args.model)
